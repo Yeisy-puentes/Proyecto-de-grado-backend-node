@@ -2,7 +2,8 @@ const asyncHandler = require('../utils/asyncHandler');
 const service = require('../services/arreglo.service');
 
 const getAll = asyncHandler(async (req, res) => {
-  res.json(await service.getAll());
+  const { id_estado, id_persona, fecha_entrega, q } = req.query;
+  res.json(await service.getAll({ id_estado, id_persona, fecha_entrega, q }));
 });
 
 const getById = asyncHandler(async (req, res) => {
@@ -23,4 +24,8 @@ const remove = asyncHandler(async (req, res) => {
   res.status(204).send();
 });
 
-module.exports = { getAll, getById, create, update, remove };
+const notificar = asyncHandler(async (req, res) => {
+  res.json(await service.notificarListo(req.params.id));
+});
+
+module.exports = { getAll, getById, create, update, remove, notificar };

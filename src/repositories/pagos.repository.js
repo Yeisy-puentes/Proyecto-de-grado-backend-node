@@ -57,4 +57,12 @@ async function remove(id) {
   return result.affectedRows > 0;
 }
 
-module.exports = { findAll, findById, findByArreglo, create, update, remove };
+async function sumPagosByArreglo(idArreglo) {
+  const [rows] = await pool.query(
+    'SELECT COALESCE(SUM(monto), 0) AS total FROM pagos WHERE id_arreglo = ?',
+    [idArreglo]
+  );
+  return Number(rows[0].total);
+}
+
+module.exports = { findAll, findById, findByArreglo, create, update, remove, sumPagosByArreglo };

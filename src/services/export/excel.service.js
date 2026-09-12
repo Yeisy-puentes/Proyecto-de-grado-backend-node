@@ -1,0 +1,179 @@
+const ExcelJS = require('exceljs');
+
+const MONEY_FORMAT = '"$"#,##0';
+
+function estilarEncabezado(row) {
+  row.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  row.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
+  row.alignment = { vertical: 'middle' };
+}
+
+function agregarTabla(sheet, { titulo, columnas, filas }) {
+  if (titulo) {
+    const filaTitulo = sheet.addRow([titulo]);
+    filaTitulo.font = { bold: true, size: 13 };
+    sheet.addRow([]);
+  }
+
+  const headerRow = sheet.addRow(columnas.map((c) => c.header));
+  estilarEncabezado(headerRow);
+
+  filas.forEach((fila) => {
+    const row = sheet.addRow(columnas.map((c) => fila[c.key]));
+    columnas.forEach((c, idx) => {
+      if (c.money) row.getCell(idx + 1).numFmt = MONEY_FORMAT;
+    });
+  });
+
+  sheet.columns.forEach((col, idx) => {
+    col.width = Math.max(columnas[idx]?.width || 14, 12);
+  });
+
+  sheet.addRow([]);
+}
+
+function sheetResumen(workbook, data) {
+  const sheet = workbook.addWorksheet('Resumen General');
+  agregarTabla(sheet, {
+    titulo: `Resumen del período ${data.desde} a ${data.hasta}`,
+    columnas: [
+      { header: 'Indicador', key: 'indicador', width: 28 },
+      { header: 'Valor', key: 'valor', width: 18, money: false },
+    ],
+    filas: [
+      { indicador: 'Arreglos en período', valor: data.totales.arreglos_periodo },
+      { indicador: 'Ingresos cobrados', valor: Number(data.totales.cobrado) },
+      { indicador: 'Saldo pendiente', valor: Number(data.totales.pendiente) },
+      { indicador: 'Clientes activos', valor: data.totales.clientes_activos },
+    ],
+  });
+
+  agregarTabla(sheet, {
+    titulo: 'Arreglos por estado',
+    columnas: [
+      { header: 'Estado', key: 'nombre_estado', width: 20 },
+      { header: 'Total', key: 'total', width: 12 },
+    ],
+    filas: data.porEstado,
+  });
+
+  agregarTabla(sheet, {
+    titulo: 'Ingresos por mes',
+    columnas: [
+      { header: 'Mes', key: 'mes', width: 14 },
+      { header: 'Facturado', key: 'facturado', width: 16, money: true },
+      { header: 'Cobrado', key: 'cobrado', width: 16, money: true },
+    ],
+    filas: data.ingresosPorMes,
+  });
+}
+
+function sheetIngresos(workbook, data) {
+  const sheet = workbook.addWorksheet('Ingresos');
+  agregarTabla(sheet, {
+    titulo: `Detalle de ingresos ${data.desde} a ${data.hasta}`,
+    columnas: [
+      { header: 'Referencia', key: 'id_arreglo', width: 12 },
+      { header: 'Cliente', key: 'nombre_completo', width: 24 },
+      { header: 'Fecha', key: 'fecha_ingreso', width: 14 },
+      { header: 'Costo', key: 'valor', width: 14, money: true },
+      { header: 'Cobrado', key: 'pagado', width: 14, money: true },
+      { header: 'Pendiente', key: 'pendiente', width: 14, money: true },
+    ],
+    filas: data.detalle,
+  });
+
+  agregarTabla(sheet, {
+    titulo: 'Total del período',
+    columnas: [
+      { header: 'Costo total', key: 'valor', width: 16, money: true },
+      { header: 'Cobrado total', key: 'pagado', width: 16, money: true },
+      { header: 'Pendiente total', key: 'pendiente', width: 16, money: true },
+    ],
+    filas: [data.totales],
+  });
+
+  agregarTabla(sheet, {
+    titulo: 'Ingresos vs pendiente por mes',
+    columnas: [
+      { header: 'Mes', key: 'mes', width: 14 },
+      { header: 'Cobrado', key: 'cobrado', width: 16, money: true },
+      { header: 'Pendiente', key: 'pendiente', width: 16, money: true },
+    ],
+    filas: data.porMes,
+  });
+}
+
+function sheetArreglos(workbook, data) {
+  const sheet = workbook.addWorksheet('Arreglos');
+  agregarTabla(sheet, {
+    titulo: `Arreglos por estado ${data.desde} a ${data.hasta}`,
+    columnas: [
+      { header: 'Estado', key: 'nombre_estado', width: 20 },
+      { header: 'Total', key: 'total', width: 12 },
+    ],
+    filas: data.porEstado,
+  });
+
+  agregarTabla(sheet, {
+    titulo: 'Arreglos por mes',
+    columnas: [
+      { header: 'Mes', key: 'mes', width: 14 },
+      { header: 'Total', key: 'total', width: 12 },
+    ],
+    filas: data.porMes,
+  });
+
+  agregarTabla(sheet, {
+    titulo: 'Listado del período',
+    columnas: [
+      { header: 'Referencia', key: 'id_arreglo', width: 12 },
+      { header: 'Cliente', key: 'nombre_completo', width: 24 },
+      { header: 'Descripción', key: 'descripcion', width: 30 },
+      { header: 'Estado', key: 'nombre_estado', width: 16 },
+      { header: 'Recibido', key: 'fecha_ingreso', width: 14 },
+      { header: 'Entrega', key: 'fecha_entrega', width: 14 },
+    ],
+    filas: data.listado,
+  });
+}
+
+function sheetClientes(workbook, data) {
+  const sheet = workbook.addWorksheet('Clientes');
+  agregarTabla(sheet, {
+    titulo: `Resumen por cliente ${data.desde} a ${data.hasta}`,
+    columnas: [
+      { header: 'Cliente', key: 'nombre_completo', width: 24 },
+      { header: 'Arreglos', key: 'total_arreglos', width: 12 },
+      { header: 'Total facturado', key: 'total_facturado', width: 16, money: true },
+      { header: 'Total cobrado', key: 'total_cobrado', width: 16, money: true },
+      { header: 'Saldo', key: 'saldo', width: 16, money: true },
+    ],
+    filas: data.resumenPorCliente,
+  });
+
+  agregarTabla(sheet, {
+    titulo: 'Todos los clientes registrados',
+    columnas: [
+      { header: 'Nombre', key: 'nombre_completo', width: 24 },
+      { header: 'Cédula', key: 'cedula', width: 16 },
+      { header: 'Teléfono', key: 'telefono', width: 16 },
+      { header: 'Correo', key: 'correo', width: 26 },
+    ],
+    filas: data.todosClientes,
+  });
+}
+
+const CONSTRUCTORES = { resumen: sheetResumen, ingresos: sheetIngresos, arreglos: sheetArreglos, clientes: sheetClientes };
+
+async function generarBuffer(tipo, data) {
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = process.env.EMPRESA_NOMBRE || 'Interfajas';
+  workbook.created = new Date();
+
+  CONSTRUCTORES[tipo](workbook, data);
+
+  return workbook.xlsx.writeBuffer();
+}
+
+module.exports = { generarBuffer };

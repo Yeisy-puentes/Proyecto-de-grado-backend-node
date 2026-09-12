@@ -1,41 +1,79 @@
 const pool = require('../config/db');
 
-async function findAll() {
+const SELECT_BASE = `
+  SELECT
+    a.id_arreglo, a.descripcion, a.fecha_ingreso, a.fecha_entrega, a.valor,
+    a.id_persona, a.id_estado, a.id_usuario,
+    p.nombre_completo, p.cedula, p.correo, p.telefono,
+    e.nombre_estado, e.orden AS estado_orden,
+    u.nombre_completo AS usuario_nombre,
+    COALESCE(pg.pagado, 0) AS pagado,
+    (a.valor - COALESCE(pg.pagado, 0)) AS saldo_pendiente
+  FROM arreglo a
+  JOIN persona p ON p.id_persona = a.id_persona
+  JOIN estado e ON e.id_estado = a.id_estado
+  LEFT JOIN usuario u ON u.id_usuario = a.id_usuario
+  LEFT JOIN (
+    SELECT id_arreglo, SUM(monto) AS pagado FROM pagos GROUP BY id_arreglo
+  ) pg ON pg.id_arreglo = a.id_arreglo
+`;
+
+function buildFiltros({ id_estado, id_persona, fecha_entrega, q }) {
+  const condiciones = [];
+  const params = [];
+
+  if (id_estado) {
+    condiciones.push('a.id_estado = ?');
+    params.push(id_estado);
+  }
+  if (id_persona) {
+    condiciones.push('a.id_persona = ?');
+    params.push(id_persona);
+  }
+  if (fecha_entrega) {
+    condiciones.push('a.fecha_entrega = ?');
+    params.push(fecha_entrega);
+  }
+  if (q) {
+    condiciones.push('(p.nombre_completo LIKE ? OR p.cedula LIKE ? OR a.descripcion LIKE ? OR a.id_arreglo LIKE ?)');
+    params.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+  }
+
+  return {
+    where: condiciones.length ? `WHERE ${condiciones.join(' AND ')}` : '',
+    params,
+  };
+}
+
+async function findAll(filtros = {}) {
+  const { where, params } = buildFiltros(filtros);
   const [rows] = await pool.query(
-    `SELECT a.*, p.nombre_completo, p.cedula
-     FROM arreglo a
-     JOIN persona p ON p.id_persona = a.id_persona
-     ORDER BY a.id_arreglo`
+    `${SELECT_BASE} ${where} ORDER BY a.id_arreglo DESC`,
+    params
   );
   return rows;
 }
 
 async function findById(id) {
-  const [rows] = await pool.query(
-    `SELECT a.*, p.nombre_completo, p.cedula
-     FROM arreglo a
-     JOIN persona p ON p.id_persona = a.id_persona
-     WHERE a.id_arreglo = ?`,
-    [id]
-  );
+  const [rows] = await pool.query(`${SELECT_BASE} WHERE a.id_arreglo = ?`, [id]);
   return rows[0];
 }
 
-async function create({ tipo_arreglo, descripcion, fecha_ingreso, fecha_entrega, estado, valor, id_persona }) {
+async function create({ descripcion, fecha_ingreso, fecha_entrega, valor, id_persona, id_estado, id_usuario }) {
   const [result] = await pool.query(
-    `INSERT INTO arreglo (tipo_arreglo, descripcion, fecha_ingreso, fecha_entrega, estado, valor, id_persona)
+    `INSERT INTO arreglo (descripcion, fecha_ingreso, fecha_entrega, valor, id_persona, id_estado, id_usuario)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [tipo_arreglo, descripcion, fecha_ingreso, fecha_entrega, estado, valor, id_persona]
+    [descripcion, fecha_ingreso, fecha_entrega, valor, id_persona, id_estado, id_usuario]
   );
   return findById(result.insertId);
 }
 
-async function update(id, { tipo_arreglo, descripcion, fecha_ingreso, fecha_entrega, estado, valor, id_persona }) {
+async function update(id, { descripcion, fecha_ingreso, fecha_entrega, valor, id_persona, id_estado, id_usuario }) {
   await pool.query(
     `UPDATE arreglo
-     SET tipo_arreglo = ?, descripcion = ?, fecha_ingreso = ?, fecha_entrega = ?, estado = ?, valor = ?, id_persona = ?
+     SET descripcion = ?, fecha_ingreso = ?, fecha_entrega = ?, valor = ?, id_persona = ?, id_estado = ?, id_usuario = ?
      WHERE id_arreglo = ?`,
-    [tipo_arreglo, descripcion, fecha_ingreso, fecha_entrega, estado, valor, id_persona, id]
+    [descripcion, fecha_ingreso, fecha_entrega, valor, id_persona, id_estado, id_usuario, id]
   );
   return findById(id);
 }

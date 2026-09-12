@@ -1,5 +1,5 @@
 const asyncHandler = require('../utils/asyncHandler');
-const service = require('../services/tipoUsuario.service');
+const service = require('../services/usuario.service');
 
 const getAll = asyncHandler(async (req, res) => {
   res.json(await service.getAll());
@@ -18,9 +18,13 @@ const update = asyncHandler(async (req, res) => {
   res.json(await service.update(req.params.id, req.body));
 });
 
+const cambiarPassword = asyncHandler(async (req, res) => {
+  res.json(await service.cambiarPassword(req.params.id, req.body.contrasena));
+});
+
 const remove = asyncHandler(async (req, res) => {
   await service.remove(req.params.id);
   res.status(204).send();
 });
 
-module.exports = { getAll, getById, create, update, remove };
+module.exports = { getAll, getById, create, update, cambiarPassword, remove };

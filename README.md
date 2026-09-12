@@ -6,38 +6,88 @@ Backend en JavaScript puro (Node.js + Express) sobre la base de datos MySQL `tal
 
 ```
 src/
-├── config/        # conexión a MySQL
+├── config/        # conexión a MySQL y transporte de correo (SMTP)
 ├── routes/        # definición de endpoints
 ├── controllers/    # manejo de req/res
-├── services/       # lógica de negocio y validaciones
+├── services/       # lógica de negocio, validaciones, correo, exportación
+│   └── export/      # generación de Excel (exceljs) y PDF (pdfkit)
 ├── repositories/   # queries SQL
-├── middlewares/     # manejo de errores y 404
+├── middlewares/     # auth (JWT), manejo de errores y 404
 ├── utils/
 ├── app.js
 └── server.js
+sql/
+├── schema.sql               # esquema completo (para una base de datos nueva)
+└── migracion_incremental.sql # cambios a aplicar sobre una BD ya existente
 ```
 
 ## Requisitos
 
 - Node.js 18+
-- MySQL con la base de datos `taller_arreglos` creada
+- MySQL con la base de datos `taller_arreglos` (ver `sql/schema.sql` o `sql/migracion_incremental.sql`)
+- Una cuenta de Gmail con "contraseña de aplicación" para el envío de correos
 
 ## Instalación
 
 ```bash
 npm install
-cp .env.example .env   # y ajustar credenciales de la base de datos
+cp .env.example .env   # y ajustar credenciales de BD, JWT y SMTP
 npm run dev             # o: npm start
 ```
 
+Si tu base de datos ya tiene las tablas `estado`, `usuario` y `rol` (esquema actual del proyecto), solo hace falta ejecutar `sql/migracion_incremental.sql` para agregar los métodos de pago Nequi/Daviplata/Otro y el rol Empleado.
+
+## Autenticación
+
+Todas las rutas bajo `/api` requieren un token, excepto `POST /api/auth/login`. Solo hay cuentas de `usuario` (Administrador/Empleado) — los clientes (`persona`) no inician sesión.
+
+```
+POST /api/auth/login    { "correo": "...", "contrasena": "..." }  -> { token, usuario }
+GET  /api/auth/me                                                  (requiere Authorization: Bearer <token>)
+```
+
+Enviar el token en cada request: `Authorization: Bearer <token>`.
+
 ## Endpoints principales
 
-| Recurso        | Base URL             |
-|----------------|-----------------------|
-| Personas       | `/api/personas`       |
-| Arreglos       | `/api/arreglos`       |
-| Pagos          | `/api/pagos` (filtro `?id_arreglo=`) |
-| Tipos de pago  | `/api/tipos-pago`     |
-| Tipos de usuario | `/api/tipos-usuario` |
+| Recurso        | Base URL             | Notas |
+|----------------|-----------------------|-------|
+| Auth           | `/api/auth`           | `login` público, resto protegido |
+| Usuarios       | `/api/usuarios`       | Solo rol Administrador |
+| Roles          | `/api/roles`          | Solo lectura |
+| Personas (clientes) | `/api/personas`  | `GET /?buscar=` para autocompletar por cédula/teléfono/nombre |
+| Arreglos       | `/api/arreglos`       | Filtros: `?id_estado=&id_persona=&fecha_entrega=&q=`. `POST /:id/notificar` reenvía el correo de "listo" |
+| Estados        | `/api/estados`        | Pendiente, En Proceso, Listo, Entregado |
+| Pagos          | `/api/pagos` (filtro `?id_arreglo=`) | Valida que no se pague más del saldo pendiente |
+| Tipos de pago  | `/api/tipos-pago`     | Efectivo, Tarjeta, Transferencia, Nequi, Daviplata, Otro |
+| Reportes       | `/api/reportes`       | Ver abajo |
 
-Cada recurso soporta `GET /`, `GET /:id`, `POST /`, `PUT /:id`, `DELETE /:id`.
+Cada recurso CRUD soporta `GET /`, `GET /:id`, `POST /`, `PUT /:id`, `DELETE /:id`.
+
+## Notificación de arreglo listo
+
+Cuando un arreglo cambia su `id_estado` al estado **Listo**, el backend envía automáticamente un correo al cliente (campo `correo` de `persona`) indicando que puede recoger su arreglo. Si tiene saldo pendiente (`valor - suma de pagos`), el correo lo informa explícitamente; si no, confirma que está pagado en su totalidad.
+
+También se puede reenviar manualmente: `POST /api/arreglos/:id/notificar`.
+
+## Reportes y exportación
+
+```
+GET /api/reportes/resumen?desde=YYYY-MM-DD&hasta=YYYY-MM-DD
+GET /api/reportes/ingresos?desde=&hasta=
+GET /api/reportes/arreglos?desde=&hasta=
+GET /api/reportes/clientes?desde=&hasta=
+
+GET /api/reportes/excel?tipo=resumen|ingresos|arreglos|clientes&desde=&hasta=
+GET /api/reportes/pdf?tipo=resumen|ingresos|arreglos|clientes&desde=&hasta=
+```
+
+`desde`/`hasta` son opcionales (por defecto, todo el histórico hasta hoy). Los reportes se calculan sobre `arreglo.fecha_ingreso` en ese rango; el saldo pendiente de cada arreglo se calcula como `valor - SUM(pagos.monto)`.
+
+## Variables de entorno
+
+Ver `.env.example`. Resumen:
+
+- `DB_*`: conexión MySQL.
+- `JWT_SECRET`, `JWT_EXPIRES_IN`: firma y expiración de los tokens de sesión.
+- `SMTP_*`, `MAIL_FROM`, `EMPRESA_NOMBRE`: envío de correos (por defecto configurado para Gmail con contraseña de aplicación).

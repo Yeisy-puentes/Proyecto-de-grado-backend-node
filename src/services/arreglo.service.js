@@ -1,6 +1,9 @@
 const repo = require('../repositories/arreglo.repository');
+const estadoRepo = require('../repositories/estado.repository');
+const emailService = require('../services/email.service');
 
-const ESTADOS_VALIDOS = ['Recibido', 'En proceso', 'Terminado', 'Entregado'];
+const ESTADO_INICIAL = 'Pendiente';
+const ESTADO_LISTO = 'Listo';
 
 function notFoundError() {
   const err = new Error('Arreglo no encontrado');
@@ -8,8 +11,14 @@ function notFoundError() {
   return err;
 }
 
-async function getAll() {
-  return repo.findAll();
+function badRequest(mensaje) {
+  const err = new Error(mensaje);
+  err.status = 400;
+  return err;
+}
+
+async function getAll(filtros) {
+  return repo.findAll(filtros);
 }
 
 async function getById(id) {
@@ -18,30 +27,83 @@ async function getById(id) {
   return item;
 }
 
+async function resolverIdEstado(id_estado) {
+  if (!id_estado) {
+    const inicial = await estadoRepo.findByNombre(ESTADO_INICIAL);
+    if (!inicial) throw badRequest(`No existe el estado inicial "${ESTADO_INICIAL}" en la tabla estado`);
+    return inicial.id_estado;
+  }
+  const estado = await estadoRepo.findById(id_estado);
+  if (!estado) throw badRequest('id_estado inválido');
+  return estado.id_estado;
+}
+
+async function notificarSiListo(arregloActualizado, idEstadoAnterior) {
+  const estadoListo = await estadoRepo.findByNombre(ESTADO_LISTO);
+  const paseAListo = estadoListo
+    && arregloActualizado.id_estado === estadoListo.id_estado
+    && idEstadoAnterior !== estadoListo.id_estado;
+
+  if (!paseAListo) return null;
+
+  return emailService.enviarArregloListo({
+    persona: {
+      nombre_completo: arregloActualizado.nombre_completo,
+      correo: arregloActualizado.correo,
+    },
+    arreglo: arregloActualizado,
+    saldoPendiente: Number(arregloActualizado.saldo_pendiente),
+  });
+}
+
 async function create(data) {
-  const requeridos = ['tipo_arreglo', 'fecha_ingreso', 'valor', 'id_persona'];
+  const requeridos = ['fecha_ingreso', 'valor', 'id_persona'];
   const faltante = requeridos.find((campo) => !data[campo] && data[campo] !== 0);
-  if (faltante) {
-    const err = new Error(`${faltante} es requerido`);
-    err.status = 400;
-    throw err;
-  }
-  if (data.estado && !ESTADOS_VALIDOS.includes(data.estado)) {
-    const err = new Error(`estado inválido, debe ser uno de: ${ESTADOS_VALIDOS.join(', ')}`);
-    err.status = 400;
-    throw err;
-  }
-  return repo.create({ estado: 'Recibido', descripcion: null, fecha_entrega: null, ...data });
+  if (faltante) throw badRequest(`${faltante} es requerido`);
+  if (Number(data.valor) < 0) throw badRequest('valor debe ser mayor o igual a 0');
+
+  const id_estado = await resolverIdEstado(data.id_estado);
+
+  return repo.create({
+    descripcion: data.descripcion ?? null,
+    fecha_ingreso: data.fecha_ingreso,
+    fecha_entrega: data.fecha_entrega ?? null,
+    valor: data.valor,
+    id_persona: data.id_persona,
+    id_estado,
+    id_usuario: data.id_usuario ?? null,
+  });
 }
 
 async function update(id, data) {
-  await getById(id);
-  if (data.estado && !ESTADOS_VALIDOS.includes(data.estado)) {
-    const err = new Error(`estado inválido, debe ser uno de: ${ESTADOS_VALIDOS.join(', ')}`);
-    err.status = 400;
-    throw err;
+  const actual = await getById(id);
+  const id_estado = data.id_estado ? await resolverIdEstado(data.id_estado) : actual.id_estado;
+
+  if (data.valor !== undefined && Number(data.valor) < 0) {
+    throw badRequest('valor debe ser mayor o igual a 0');
   }
-  return repo.update(id, data);
+
+  const actualizado = await repo.update(id, {
+    descripcion: data.descripcion ?? actual.descripcion,
+    fecha_ingreso: data.fecha_ingreso ?? actual.fecha_ingreso,
+    fecha_entrega: data.fecha_entrega ?? actual.fecha_entrega,
+    valor: data.valor ?? actual.valor,
+    id_persona: data.id_persona ?? actual.id_persona,
+    id_estado,
+    id_usuario: data.id_usuario ?? actual.id_usuario,
+  });
+
+  const resultadoCorreo = await notificarSiListo(actualizado, actual.id_estado);
+  return { ...actualizado, notificacion_correo: resultadoCorreo };
+}
+
+async function notificarListo(id) {
+  const arreglo = await getById(id);
+  return emailService.enviarArregloListo({
+    persona: { nombre_completo: arreglo.nombre_completo, correo: arreglo.correo },
+    arreglo,
+    saldoPendiente: Number(arreglo.saldo_pendiente),
+  });
 }
 
 async function remove(id) {
@@ -49,4 +111,4 @@ async function remove(id) {
   return repo.remove(id);
 }
 
-module.exports = { getAll, getById, create, update, remove };
+module.exports = { getAll, getById, create, update, remove, notificarListo };
