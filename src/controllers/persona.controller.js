@@ -2,6 +2,9 @@ const asyncHandler = require('../utils/asyncHandler');
 const service = require('../services/persona.service');
 
 const getAll = asyncHandler(async (req, res) => {
+  if (req.query.buscar) {
+    return res.json(await service.search(req.query.buscar));
+  }
   res.json(await service.getAll());
 });
 

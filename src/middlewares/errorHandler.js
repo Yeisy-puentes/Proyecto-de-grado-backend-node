@@ -8,7 +8,9 @@ const errorHandler = (err, req, res, next) => {
     return res.status(400).json({ error: 'Referencia inválida a otro registro.' });
   }
 
-  res.status(err.status || 500).json({ error: err.message || 'Error interno del servidor' });
+  const status = err.status || 500;
+  const mensaje = err.status ? err.message : 'Error interno del servidor';
+  res.status(status).json({ error: mensaje });
 };
 
 module.exports = errorHandler;
