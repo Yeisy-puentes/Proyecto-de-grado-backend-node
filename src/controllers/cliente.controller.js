@@ -1,5 +1,5 @@
 const asyncHandler = require('../utils/asyncHandler');
-const service = require('../services/persona.service');
+const service = require('../services/cliente.service');
 
 const getAll = asyncHandler(async (req, res) => {
   if (req.query.buscar) {

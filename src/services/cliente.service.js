@@ -1,7 +1,7 @@
-const repo = require('../repositories/persona.repository');
+const repo = require('../repositories/cliente.repository');
 
 function notFoundError() {
-  const err = new Error('Persona no encontrada');
+  const err = new Error('Cliente no encontrado');
   err.status = 404;
   return err;
 }

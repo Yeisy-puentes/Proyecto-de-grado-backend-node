@@ -17,8 +17,9 @@ src/
 ├── app.js
 └── server.js
 sql/
-├── schema.sql               # esquema completo (para una base de datos nueva)
-└── migracion_incremental.sql # cambios a aplicar sobre una BD ya existente
+├── schema.sql                        # esquema completo (para una base de datos nueva)
+├── migracion_renombrar_entidades.sql # renombra persona/arreglo/estado/rol/usuario a los nombres actuales
+└── migracion_incremental.sql         # cambios a aplicar sobre una BD ya existente (con los nombres actuales)
 ```
 
 ## Requisitos
@@ -35,11 +36,11 @@ cp .env.example .env   # y ajustar credenciales de BD, JWT y SMTP
 npm run dev             # o: npm start
 ```
 
-Si tu base de datos ya tiene las tablas `estado`, `usuario` y `rol` (esquema actual del proyecto), solo hace falta ejecutar `sql/migracion_incremental.sql` para agregar los métodos de pago Nequi/Daviplata/Otro y el rol Empleado.
+Si tu base de datos ya tiene las tablas `estados`, `usuarios` y `roles` (esquema actual del proyecto), solo hace falta ejecutar `sql/migracion_incremental.sql` para agregar los métodos de pago Nequi/Daviplata/Otro y el rol Empleado.
 
 ## Autenticación
 
-Todas las rutas bajo `/api` requieren un token, excepto `POST /api/auth/login`. Solo hay cuentas de `usuario` (Administrador/Empleado) — los clientes (`persona`) no inician sesión.
+Todas las rutas bajo `/api` requieren un token, excepto `POST /api/auth/login`. Solo hay cuentas de `usuarios` (Administrador/Empleado) — los clientes no inician sesión.
 
 ```
 POST /api/auth/login    { "correo": "...", "contrasena": "..." }  -> { token, usuario }
@@ -55,8 +56,8 @@ Enviar el token en cada request: `Authorization: Bearer <token>`.
 | Auth           | `/api/auth`           | `login` público, resto protegido |
 | Usuarios       | `/api/usuarios`       | Solo rol Administrador |
 | Roles          | `/api/roles`          | Solo lectura |
-| Personas (clientes) | `/api/personas`  | `GET /?buscar=` para autocompletar por cédula/teléfono/nombre |
-| Arreglos       | `/api/arreglos`       | Filtros: `?id_estado=&id_persona=&fecha_entrega=&q=`. `POST /:id/notificar` reenvía el correo de "listo" |
+| Clientes       | `/api/clientes`       | `GET /?buscar=` para autocompletar por cédula/teléfono/nombre |
+| Arreglos       | `/api/arreglos`       | Filtros: `?id_estado=&id_cliente=&fecha_entrega=&q=`. `POST /:id/notificar` reenvía el correo de "listo" |
 | Estados        | `/api/estados`        | Pendiente, En Proceso, Listo, Entregado |
 | Pagos          | `/api/pagos` (filtro `?id_arreglo=`) | Valida que no se pague más del saldo pendiente |
 | Tipos de pago  | `/api/tipos-pago`     | Efectivo, Tarjeta, Transferencia, Nequi, Daviplata, Otro |
@@ -66,7 +67,7 @@ Cada recurso CRUD soporta `GET /`, `GET /:id`, `POST /`, `PUT /:id`, `DELETE /:i
 
 ## Notificación de arreglo listo
 
-Cuando un arreglo cambia su `id_estado` al estado **Listo**, el backend envía automáticamente un correo al cliente (campo `correo` de `persona`) indicando que puede recoger su arreglo. Si tiene saldo pendiente (`valor - suma de pagos`), el correo lo informa explícitamente; si no, confirma que está pagado en su totalidad.
+Cuando un arreglo cambia su `id_estado` al estado **Listo**, el backend envía automáticamente un correo al cliente (campo `correo` de `clientes`) indicando que puede recoger su arreglo. Si tiene saldo pendiente (`valor - suma de pagos`), el correo lo informa explícitamente; si no, confirma que está pagado en su totalidad.
 
 También se puede reenviar manualmente: `POST /api/arreglos/:id/notificar`.
 
@@ -82,7 +83,7 @@ GET /api/reportes/excel?tipo=resumen|ingresos|arreglos|clientes&desde=&hasta=
 GET /api/reportes/pdf?tipo=resumen|ingresos|arreglos|clientes&desde=&hasta=
 ```
 
-`desde`/`hasta` son opcionales (por defecto, todo el histórico hasta hoy). Los reportes se calculan sobre `arreglo.fecha_ingreso` en ese rango; el saldo pendiente de cada arreglo se calcula como `valor - SUM(pagos.monto)`.
+`desde`/`hasta` son opcionales (por defecto, todo el histórico hasta hoy). Los reportes se calculan sobre `arreglos.fecha_ingreso` en ese rango; el saldo pendiente de cada arreglo se calcula como `valor - SUM(pagos.monto)`.
 
 ## Variables de entorno
 

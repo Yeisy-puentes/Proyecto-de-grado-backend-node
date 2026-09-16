@@ -2,8 +2,8 @@ const asyncHandler = require('../utils/asyncHandler');
 const service = require('../services/arreglo.service');
 
 const getAll = asyncHandler(async (req, res) => {
-  const { id_estado, id_persona, fecha_entrega, q } = req.query;
-  res.json(await service.getAll({ id_estado, id_persona, fecha_entrega, q }));
+  const { id_estado, id_cliente, fecha_entrega, q } = req.query;
+  res.json(await service.getAll({ id_estado, id_cliente, fecha_entrega, q }));
 });
 
 const getById = asyncHandler(async (req, res) => {

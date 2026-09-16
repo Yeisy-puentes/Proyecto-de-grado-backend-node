@@ -2,14 +2,14 @@ const pool = require('../config/db');
 
 const ARREGLO_EN_RANGO = `
   SELECT
-    a.id_arreglo, a.descripcion, a.fecha_ingreso, a.fecha_entrega, a.valor, a.id_persona,
+    a.id_arreglo, a.descripcion, a.fecha_ingreso, a.fecha_entrega, a.valor, a.id_cliente,
     p.nombre_completo, p.cedula, p.telefono, p.correo,
     e.nombre_estado,
     COALESCE(pg.pagado, 0) AS pagado,
     (a.valor - COALESCE(pg.pagado, 0)) AS pendiente
-  FROM arreglo a
-  JOIN persona p ON p.id_persona = a.id_persona
-  JOIN estado e ON e.id_estado = a.id_estado
+  FROM arreglos a
+  JOIN clientes p ON p.id_cliente = a.id_cliente
+  JOIN estados e ON e.id_estado = a.id_estado
   LEFT JOIN (
     SELECT id_arreglo, SUM(monto) AS pagado FROM pagos GROUP BY id_arreglo
   ) pg ON pg.id_arreglo = a.id_arreglo
@@ -25,7 +25,7 @@ async function getResumenGeneral(desde, hasta) {
        COALESCE(SUM(valor), 0) AS valor_total,
        COALESCE(SUM(pagado), 0) AS cobrado,
        COALESCE(SUM(valor - pagado), 0) AS pendiente,
-       COUNT(DISTINCT id_persona) AS clientes_activos
+       COUNT(DISTINCT id_cliente) AS clientes_activos
      FROM (${ARREGLO_EN_RANGO}) t`,
     params
   );
@@ -104,28 +104,28 @@ async function getClientesReporte(desde, hasta) {
   const params = [desde, hasta];
 
   const [topClientes] = await pool.query(
-    `SELECT id_persona, nombre_completo, COUNT(*) AS total_arreglos
+    `SELECT id_cliente, nombre_completo, COUNT(*) AS total_arreglos
      FROM (${ARREGLO_EN_RANGO}) t
-     GROUP BY id_persona, nombre_completo
+     GROUP BY id_cliente, nombre_completo
      ORDER BY total_arreglos DESC
      LIMIT 10`,
     params
   );
 
   const [resumenPorCliente] = await pool.query(
-    `SELECT id_persona, nombre_completo,
+    `SELECT id_cliente, nombre_completo,
             COUNT(*) AS total_arreglos,
             COALESCE(SUM(valor), 0) AS total_facturado,
             COALESCE(SUM(pagado), 0) AS total_cobrado,
             COALESCE(SUM(pendiente), 0) AS saldo
      FROM (${ARREGLO_EN_RANGO}) t
-     GROUP BY id_persona, nombre_completo
+     GROUP BY id_cliente, nombre_completo
      ORDER BY nombre_completo`,
     params
   );
 
   const [todosClientes] = await pool.query(
-    'SELECT id_persona, nombre_completo, cedula, telefono, correo FROM persona ORDER BY nombre_completo'
+    'SELECT id_cliente, nombre_completo, cedula, telefono, correo FROM clientes ORDER BY nombre_completo'
   );
 
   return { topClientes, resumenPorCliente, todosClientes };

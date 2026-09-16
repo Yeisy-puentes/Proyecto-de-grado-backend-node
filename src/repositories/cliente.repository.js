@@ -1,18 +1,18 @@
 const pool = require('../config/db');
 
 async function findAll() {
-  const [rows] = await pool.query('SELECT * FROM persona ORDER BY id_persona');
+  const [rows] = await pool.query('SELECT * FROM clientes ORDER BY id_cliente');
   return rows;
 }
 
 async function findById(id) {
-  const [rows] = await pool.query('SELECT * FROM persona WHERE id_persona = ?', [id]);
+  const [rows] = await pool.query('SELECT * FROM clientes WHERE id_cliente = ?', [id]);
   return rows[0];
 }
 
 async function findByCedulaOTelefono(texto) {
   const [rows] = await pool.query(
-    `SELECT * FROM persona
+    `SELECT * FROM clientes
      WHERE cedula LIKE ? OR telefono LIKE ? OR nombre_completo LIKE ?
      ORDER BY nombre_completo
      LIMIT 10`,
@@ -23,7 +23,7 @@ async function findByCedulaOTelefono(texto) {
 
 async function create({ nombre_completo, cedula, correo, telefono, direccion }) {
   const [result] = await pool.query(
-    `INSERT INTO persona (nombre_completo, cedula, correo, telefono, direccion)
+    `INSERT INTO clientes (nombre_completo, cedula, correo, telefono, direccion)
      VALUES (?, ?, ?, ?, ?)`,
     [nombre_completo, cedula, correo, telefono, direccion]
   );
@@ -32,16 +32,16 @@ async function create({ nombre_completo, cedula, correo, telefono, direccion }) 
 
 async function update(id, { nombre_completo, cedula, correo, telefono, direccion }) {
   await pool.query(
-    `UPDATE persona
+    `UPDATE clientes
      SET nombre_completo = ?, cedula = ?, correo = ?, telefono = ?, direccion = ?
-     WHERE id_persona = ?`,
+     WHERE id_cliente = ?`,
     [nombre_completo, cedula, correo, telefono, direccion, id]
   );
   return findById(id);
 }
 
 async function remove(id) {
-  const [result] = await pool.query('DELETE FROM persona WHERE id_persona = ?', [id]);
+  const [result] = await pool.query('DELETE FROM clientes WHERE id_cliente = ?', [id]);
   return result.affectedRows > 0;
 }
 
