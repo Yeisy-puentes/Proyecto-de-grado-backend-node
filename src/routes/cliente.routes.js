@@ -1,5 +1,5 @@
 const { Router } = require('express');
-const controller = require('../controllers/persona.controller');
+const controller = require('../controllers/cliente.controller');
 
 const router = Router();
 

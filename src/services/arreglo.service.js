@@ -47,7 +47,7 @@ async function notificarSiListo(arregloActualizado, idEstadoAnterior) {
   if (!paseAListo) return null;
 
   return emailService.enviarArregloListo({
-    persona: {
+    cliente: {
       nombre_completo: arregloActualizado.nombre_completo,
       correo: arregloActualizado.correo,
     },
@@ -57,7 +57,7 @@ async function notificarSiListo(arregloActualizado, idEstadoAnterior) {
 }
 
 async function create(data) {
-  const requeridos = ['fecha_ingreso', 'valor', 'id_persona'];
+  const requeridos = ['fecha_ingreso', 'valor', 'id_cliente'];
   const faltante = requeridos.find((campo) => !data[campo] && data[campo] !== 0);
   if (faltante) throw badRequest(`${faltante} es requerido`);
   if (Number(data.valor) < 0) throw badRequest('valor debe ser mayor o igual a 0');
@@ -69,7 +69,7 @@ async function create(data) {
     fecha_ingreso: data.fecha_ingreso,
     fecha_entrega: data.fecha_entrega ?? null,
     valor: data.valor,
-    id_persona: data.id_persona,
+    id_cliente: data.id_cliente,
     id_estado,
     id_usuario: data.id_usuario ?? null,
   });
@@ -88,7 +88,7 @@ async function update(id, data) {
     fecha_ingreso: data.fecha_ingreso ?? actual.fecha_ingreso,
     fecha_entrega: data.fecha_entrega ?? actual.fecha_entrega,
     valor: data.valor ?? actual.valor,
-    id_persona: data.id_persona ?? actual.id_persona,
+    id_cliente: data.id_cliente ?? actual.id_cliente,
     id_estado,
     id_usuario: data.id_usuario ?? actual.id_usuario,
   });
@@ -100,7 +100,7 @@ async function update(id, data) {
 async function notificarListo(id) {
   const arreglo = await getById(id);
   return emailService.enviarArregloListo({
-    persona: { nombre_completo: arreglo.nombre_completo, correo: arreglo.correo },
+    cliente: { nombre_completo: arreglo.nombre_completo, correo: arreglo.correo },
     arreglo,
     saldoPendiente: Number(arreglo.saldo_pendiente),
   });

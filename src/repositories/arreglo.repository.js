@@ -3,22 +3,22 @@ const pool = require('../config/db');
 const SELECT_BASE = `
   SELECT
     a.id_arreglo, a.descripcion, a.fecha_ingreso, a.fecha_entrega, a.valor,
-    a.id_persona, a.id_estado, a.id_usuario,
+    a.id_cliente, a.id_estado, a.id_usuario,
     p.nombre_completo, p.cedula, p.correo, p.telefono,
     e.nombre_estado, e.orden AS estado_orden,
     u.nombre_completo AS usuario_nombre,
     COALESCE(pg.pagado, 0) AS pagado,
     (a.valor - COALESCE(pg.pagado, 0)) AS saldo_pendiente
-  FROM arreglo a
-  JOIN persona p ON p.id_persona = a.id_persona
-  JOIN estado e ON e.id_estado = a.id_estado
-  LEFT JOIN usuario u ON u.id_usuario = a.id_usuario
+  FROM arreglos a
+  JOIN clientes p ON p.id_cliente = a.id_cliente
+  JOIN estados e ON e.id_estado = a.id_estado
+  LEFT JOIN usuarios u ON u.id_usuario = a.id_usuario
   LEFT JOIN (
     SELECT id_arreglo, SUM(monto) AS pagado FROM pagos GROUP BY id_arreglo
   ) pg ON pg.id_arreglo = a.id_arreglo
 `;
 
-function buildFiltros({ id_estado, id_persona, fecha_entrega, q }) {
+function buildFiltros({ id_estado, id_cliente, fecha_entrega, q }) {
   const condiciones = [];
   const params = [];
 
@@ -26,9 +26,9 @@ function buildFiltros({ id_estado, id_persona, fecha_entrega, q }) {
     condiciones.push('a.id_estado = ?');
     params.push(id_estado);
   }
-  if (id_persona) {
-    condiciones.push('a.id_persona = ?');
-    params.push(id_persona);
+  if (id_cliente) {
+    condiciones.push('a.id_cliente = ?');
+    params.push(id_cliente);
   }
   if (fecha_entrega) {
     condiciones.push('a.fecha_entrega = ?');
@@ -59,27 +59,27 @@ async function findById(id) {
   return rows[0];
 }
 
-async function create({ descripcion, fecha_ingreso, fecha_entrega, valor, id_persona, id_estado, id_usuario }) {
+async function create({ descripcion, fecha_ingreso, fecha_entrega, valor, id_cliente, id_estado, id_usuario }) {
   const [result] = await pool.query(
-    `INSERT INTO arreglo (descripcion, fecha_ingreso, fecha_entrega, valor, id_persona, id_estado, id_usuario)
+    `INSERT INTO arreglos (descripcion, fecha_ingreso, fecha_entrega, valor, id_cliente, id_estado, id_usuario)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [descripcion, fecha_ingreso, fecha_entrega, valor, id_persona, id_estado, id_usuario]
+    [descripcion, fecha_ingreso, fecha_entrega, valor, id_cliente, id_estado, id_usuario]
   );
   return findById(result.insertId);
 }
 
-async function update(id, { descripcion, fecha_ingreso, fecha_entrega, valor, id_persona, id_estado, id_usuario }) {
+async function update(id, { descripcion, fecha_ingreso, fecha_entrega, valor, id_cliente, id_estado, id_usuario }) {
   await pool.query(
-    `UPDATE arreglo
-     SET descripcion = ?, fecha_ingreso = ?, fecha_entrega = ?, valor = ?, id_persona = ?, id_estado = ?, id_usuario = ?
+    `UPDATE arreglos
+     SET descripcion = ?, fecha_ingreso = ?, fecha_entrega = ?, valor = ?, id_cliente = ?, id_estado = ?, id_usuario = ?
      WHERE id_arreglo = ?`,
-    [descripcion, fecha_ingreso, fecha_entrega, valor, id_persona, id_estado, id_usuario, id]
+    [descripcion, fecha_ingreso, fecha_entrega, valor, id_cliente, id_estado, id_usuario, id]
   );
   return findById(id);
 }
 
 async function remove(id) {
-  const [result] = await pool.query('DELETE FROM arreglo WHERE id_arreglo = ?', [id]);
+  const [result] = await pool.query('DELETE FROM arreglos WHERE id_arreglo = ?', [id]);
   return result.affectedRows > 0;
 }
 

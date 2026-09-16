@@ -2,7 +2,7 @@ const { Router } = require('express');
 const { authMiddleware } = require('../middlewares/auth.middleware');
 
 const authRoutes = require('./auth.routes');
-const personaRoutes = require('./persona.routes');
+const clienteRoutes = require('./cliente.routes');
 const arregloRoutes = require('./arreglo.routes');
 const pagosRoutes = require('./pagos.routes');
 const tipoPagoRoutes = require('./tipoPago.routes');
@@ -18,7 +18,7 @@ router.use('/auth', authRoutes);
 
 router.use(authMiddleware);
 
-router.use('/personas', personaRoutes);
+router.use('/clientes', clienteRoutes);
 router.use('/arreglos', arregloRoutes);
 router.use('/pagos', pagosRoutes);
 router.use('/tipos-pago', tipoPagoRoutes);

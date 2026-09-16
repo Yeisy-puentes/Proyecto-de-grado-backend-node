@@ -8,7 +8,7 @@ function formatFecha(fecha) {
   return new Date(fecha).toLocaleDateString('es-CO', { year: 'numeric', month: 'long', day: 'numeric' });
 }
 
-function construirHtmlArregloListo({ persona, arreglo, saldoPendiente }) {
+function construirHtmlArregloListo({ cliente, arreglo, saldoPendiente }) {
   const tieneSaldo = saldoPendiente > 0;
   const bloqueSaldo = tieneSaldo
     ? `<p style="background:#fff7ed;border:1px solid #fdba74;border-radius:8px;padding:12px 16px;color:#9a3412;">
@@ -22,7 +22,7 @@ function construirHtmlArregloListo({ persona, arreglo, saldoPendiente }) {
   return `
     <div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:0 auto;color:#1e293b;">
       <h2 style="color:#1e3a8a;">${EMPRESA_NOMBRE}</h2>
-      <p>Hola <strong>${persona.nombre_completo}</strong>,</p>
+      <p>Hola <strong>${cliente.nombre_completo}</strong>,</p>
       <p>Tu arreglo <strong>#${arreglo.id_arreglo}</strong> (${arreglo.descripcion || 'sin descripción'}) ya está <strong>listo para recoger</strong>.</p>
       <table style="width:100%;border-collapse:collapse;margin:16px 0;font-size:14px;">
         <tr><td style="padding:4px 0;color:#64748b;">Fecha de ingreso</td><td style="text-align:right;">${formatFecha(arreglo.fecha_ingreso)}</td></tr>
@@ -35,17 +35,17 @@ function construirHtmlArregloListo({ persona, arreglo, saldoPendiente }) {
   `;
 }
 
-async function enviarArregloListo({ persona, arreglo, saldoPendiente }) {
-  if (!persona.correo) {
+async function enviarArregloListo({ cliente, arreglo, saldoPendiente }) {
+  if (!cliente.correo) {
     return { enviado: false, motivo: 'El cliente no tiene correo registrado' };
   }
 
   try {
     await transporter.sendMail({
       from: process.env.MAIL_FROM,
-      to: persona.correo,
+      to: cliente.correo,
       subject: `${EMPRESA_NOMBRE} — Tu arreglo #${arreglo.id_arreglo} está listo para recoger`,
-      html: construirHtmlArregloListo({ persona, arreglo, saldoPendiente }),
+      html: construirHtmlArregloListo({ cliente, arreglo, saldoPendiente }),
     });
     return { enviado: true };
   } catch (err) {
