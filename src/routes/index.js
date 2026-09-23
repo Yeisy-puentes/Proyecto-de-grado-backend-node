@@ -10,6 +10,7 @@ const estadoRoutes = require('./estado.routes');
 const rolRoutes = require('./rol.routes');
 const usuarioRoutes = require('./usuario.routes');
 const reportesRoutes = require('./reportes.routes');
+const recordatorioRoutes = require('./recordatorio.routes');
 
 const router = Router();
 
@@ -26,5 +27,6 @@ router.use('/estados', estadoRoutes);
 router.use('/roles', rolRoutes);
 router.use('/usuarios', usuarioRoutes);
 router.use('/reportes', reportesRoutes);
+router.use('/recordatorios', recordatorioRoutes);
 
 module.exports = router;

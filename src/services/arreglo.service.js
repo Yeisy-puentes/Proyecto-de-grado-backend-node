@@ -1,6 +1,7 @@
 const repo = require('../repositories/arreglo.repository');
 const estadoRepo = require('../repositories/estado.repository');
 const emailService = require('../services/email.service');
+const { normalizarHora } = require('../utils/hora');
 
 const ESTADO_INICIAL = 'Pendiente';
 const ESTADO_LISTO = 'Listo';
@@ -56,6 +57,25 @@ async function notificarSiListo(arregloActualizado, idEstadoAnterior) {
   });
 }
 
+/** 'YYYY-MM-DD' de un DATE que puede venir como string o como Date (mysql2). */
+function claveFecha(fecha) {
+  if (!fecha) return null;
+  if (fecha instanceof Date) {
+    const mes = String(fecha.getMonth() + 1).padStart(2, '0');
+    const dia = String(fecha.getDate()).padStart(2, '0');
+    return `${fecha.getFullYear()}-${mes}-${dia}`;
+  }
+  return String(fecha).slice(0, 10);
+}
+
+/** Si la entrega es el mismo día del ingreso, la hora de entrega no puede ser anterior. */
+function validarHoras({ fecha_ingreso, hora_ingreso, fecha_entrega, hora_entrega }) {
+  const mismoDia = fecha_entrega && claveFecha(fecha_ingreso) === claveFecha(fecha_entrega);
+  if (mismoDia && hora_ingreso && hora_entrega && hora_entrega < hora_ingreso) {
+    throw badRequest('La hora de entrega no puede ser anterior a la hora de ingreso el mismo día');
+  }
+}
+
 async function create(data) {
   const requeridos = ['fecha_ingreso', 'valor', 'id_cliente'];
   const faltante = requeridos.find((campo) => !data[campo] && data[campo] !== 0);
@@ -63,11 +83,16 @@ async function create(data) {
   if (Number(data.valor) < 0) throw badRequest('valor debe ser mayor o igual a 0');
 
   const id_estado = await resolverIdEstado(data.id_estado);
+  const hora_ingreso = normalizarHora(data.hora_ingreso, 'hora_ingreso');
+  const hora_entrega = normalizarHora(data.hora_entrega, 'hora_entrega');
+  validarHoras({ fecha_ingreso: data.fecha_ingreso, hora_ingreso, fecha_entrega: data.fecha_entrega, hora_entrega });
 
   return repo.create({
     descripcion: data.descripcion ?? null,
     fecha_ingreso: data.fecha_ingreso,
+    hora_ingreso,
     fecha_entrega: data.fecha_entrega ?? null,
+    hora_entrega,
     valor: data.valor,
     id_cliente: data.id_cliente,
     id_estado,
@@ -83,10 +108,23 @@ async function update(id, data) {
     throw badRequest('valor debe ser mayor o igual a 0');
   }
 
+  // Las horas se pueden borrar enviando null / "" (por eso no se usa ??).
+  const hora_ingreso = data.hora_ingreso !== undefined
+    ? normalizarHora(data.hora_ingreso, 'hora_ingreso')
+    : actual.hora_ingreso;
+  const hora_entrega = data.hora_entrega !== undefined
+    ? normalizarHora(data.hora_entrega, 'hora_entrega')
+    : actual.hora_entrega;
+  const fecha_ingreso = data.fecha_ingreso ?? actual.fecha_ingreso;
+  const fecha_entrega = data.fecha_entrega ?? actual.fecha_entrega;
+  validarHoras({ fecha_ingreso, hora_ingreso, fecha_entrega, hora_entrega });
+
   const actualizado = await repo.update(id, {
     descripcion: data.descripcion ?? actual.descripcion,
-    fecha_ingreso: data.fecha_ingreso ?? actual.fecha_ingreso,
-    fecha_entrega: data.fecha_entrega ?? actual.fecha_entrega,
+    fecha_ingreso,
+    hora_ingreso,
+    fecha_entrega,
+    hora_entrega,
     valor: data.valor ?? actual.valor,
     id_cliente: data.id_cliente ?? actual.id_cliente,
     id_estado,

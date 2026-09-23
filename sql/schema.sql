@@ -8,6 +8,7 @@
 CREATE DATABASE IF NOT EXISTS `taller_arreglos` /*!40100 DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci */;
 USE `taller_arreglos`;
 
+DROP TABLE IF EXISTS `recordatorios`;
 DROP TABLE IF EXISTS `arreglos`;
 DROP TABLE IF EXISTS `pagos`;
 DROP TABLE IF EXISTS `clientes`;
@@ -75,7 +76,9 @@ CREATE TABLE `arreglos` (
   `id_arreglo` int NOT NULL AUTO_INCREMENT,
   `descripcion` text COLLATE utf8mb4_unicode_ci,
   `fecha_ingreso` date NOT NULL,
+  `hora_ingreso` time DEFAULT NULL,
   `fecha_entrega` date DEFAULT NULL,
+  `hora_entrega` time DEFAULT NULL,
   `valor` decimal(10,2) NOT NULL,
   `id_cliente` int NOT NULL,
   `id_estado` int NOT NULL DEFAULT '1',
@@ -103,6 +106,22 @@ CREATE TABLE `pagos` (
   CONSTRAINT `fk_pagos_arreglos` FOREIGN KEY (`id_arreglo`) REFERENCES `arreglos` (`id_arreglo`) ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT `fk_pagos_tipo_pago` FOREIGN KEY (`id_tipo_pago`) REFERENCES `tipo_pago` (`id_tipo_pago`) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT `pagos_chk_monto` CHECK ((`monto` > 0))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `recordatorios` (
+  `id_recordatorio` int NOT NULL AUTO_INCREMENT,
+  `titulo` varchar(150) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `descripcion` text COLLATE utf8mb4_unicode_ci,
+  `fecha` date NOT NULL,
+  `hora` time NOT NULL,
+  `color` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'blue',
+  `id_usuario` int DEFAULT NULL,
+  `creado_en` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id_recordatorio`),
+  KEY `idx_recordatorios_fecha` (`fecha`),
+  KEY `idx_recordatorios_usuario` (`id_usuario`),
+  CONSTRAINT `fk_recordatorios_usuarios` FOREIGN KEY (`id_usuario`) REFERENCES `usuarios` (`id_usuario`) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT `chk_recordatorios_color` CHECK (`color` IN ('blue', 'green', 'yellow', 'red', 'purple'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Usuario administrador de ejemplo (correo: admin@interfajas.com).

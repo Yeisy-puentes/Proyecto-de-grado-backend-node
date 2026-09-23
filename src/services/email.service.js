@@ -1,11 +1,17 @@
 const transporter = require('../config/mailer');
 const formatMoney = require('../utils/formatMoney');
+const { formatHora } = require('../utils/hora');
 
 const EMPRESA_NOMBRE = process.env.EMPRESA_NOMBRE || 'Interfajas';
 
 function formatFecha(fecha) {
   if (!fecha) return '—';
   return new Date(fecha).toLocaleDateString('es-CO', { year: 'numeric', month: 'long', day: 'numeric' });
+}
+
+function formatFechaHora(fecha, hora) {
+  const texto = formatFecha(fecha);
+  return fecha && hora ? `${texto}, ${formatHora(hora)}` : texto;
 }
 
 function construirHtmlArregloListo({ cliente, arreglo, saldoPendiente }) {
@@ -25,7 +31,8 @@ function construirHtmlArregloListo({ cliente, arreglo, saldoPendiente }) {
       <p>Hola <strong>${cliente.nombre_completo}</strong>,</p>
       <p>Tu arreglo <strong>#${arreglo.id_arreglo}</strong> (${arreglo.descripcion || 'sin descripción'}) ya está <strong>listo para recoger</strong>.</p>
       <table style="width:100%;border-collapse:collapse;margin:16px 0;font-size:14px;">
-        <tr><td style="padding:4px 0;color:#64748b;">Fecha de ingreso</td><td style="text-align:right;">${formatFecha(arreglo.fecha_ingreso)}</td></tr>
+        <tr><td style="padding:4px 0;color:#64748b;">Fecha de ingreso</td><td style="text-align:right;">${formatFechaHora(arreglo.fecha_ingreso, arreglo.hora_ingreso)}</td></tr>
+        ${arreglo.fecha_entrega ? `<tr><td style="padding:4px 0;color:#64748b;">Fecha de entrega</td><td style="text-align:right;">${formatFechaHora(arreglo.fecha_entrega, arreglo.hora_entrega)}</td></tr>` : ''}
         <tr><td style="padding:4px 0;color:#64748b;">Valor total</td><td style="text-align:right;">${formatMoney(arreglo.valor)}</td></tr>
       </table>
       ${bloqueSaldo}

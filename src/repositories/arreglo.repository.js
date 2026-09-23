@@ -2,7 +2,7 @@ const pool = require('../config/db');
 
 const SELECT_BASE = `
   SELECT
-    a.id_arreglo, a.descripcion, a.fecha_ingreso, a.fecha_entrega, a.valor,
+    a.id_arreglo, a.descripcion, a.fecha_ingreso, a.hora_ingreso, a.fecha_entrega, a.hora_entrega, a.valor,
     a.id_cliente, a.id_estado, a.id_usuario,
     p.nombre_completo, p.cedula, p.correo, p.telefono,
     e.nombre_estado, e.orden AS estado_orden,
@@ -59,21 +59,22 @@ async function findById(id) {
   return rows[0];
 }
 
-async function create({ descripcion, fecha_ingreso, fecha_entrega, valor, id_cliente, id_estado, id_usuario }) {
+async function create({ descripcion, fecha_ingreso, hora_ingreso, fecha_entrega, hora_entrega, valor, id_cliente, id_estado, id_usuario }) {
   const [result] = await pool.query(
-    `INSERT INTO arreglos (descripcion, fecha_ingreso, fecha_entrega, valor, id_cliente, id_estado, id_usuario)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [descripcion, fecha_ingreso, fecha_entrega, valor, id_cliente, id_estado, id_usuario]
+    `INSERT INTO arreglos (descripcion, fecha_ingreso, hora_ingreso, fecha_entrega, hora_entrega, valor, id_cliente, id_estado, id_usuario)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [descripcion, fecha_ingreso, hora_ingreso, fecha_entrega, hora_entrega, valor, id_cliente, id_estado, id_usuario]
   );
   return findById(result.insertId);
 }
 
-async function update(id, { descripcion, fecha_ingreso, fecha_entrega, valor, id_cliente, id_estado, id_usuario }) {
+async function update(id, { descripcion, fecha_ingreso, hora_ingreso, fecha_entrega, hora_entrega, valor, id_cliente, id_estado, id_usuario }) {
   await pool.query(
     `UPDATE arreglos
-     SET descripcion = ?, fecha_ingreso = ?, fecha_entrega = ?, valor = ?, id_cliente = ?, id_estado = ?, id_usuario = ?
+     SET descripcion = ?, fecha_ingreso = ?, hora_ingreso = ?, fecha_entrega = ?, hora_entrega = ?, valor = ?,
+         id_cliente = ?, id_estado = ?, id_usuario = ?
      WHERE id_arreglo = ?`,
-    [descripcion, fecha_ingreso, fecha_entrega, valor, id_cliente, id_estado, id_usuario, id]
+    [descripcion, fecha_ingreso, hora_ingreso, fecha_entrega, hora_entrega, valor, id_cliente, id_estado, id_usuario, id]
   );
   return findById(id);
 }
