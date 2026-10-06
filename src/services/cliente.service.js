@@ -27,16 +27,31 @@ async function search(texto) {
   return repo.findByCedulaOTelefono(texto.trim());
 }
 
+/**
+ * Correo y dirección son opcionales: si llegan vacíos se guardan como NULL
+ * (un correo vacío '' chocaría con el índice único de correo).
+ */
+function normalizarOpcionales(data) {
+  const limpio = { ...data };
+  for (const campo of ['correo', 'direccion']) {
+    if (campo in limpio) {
+      const valor = typeof limpio[campo] === 'string' ? limpio[campo].trim() : limpio[campo];
+      limpio[campo] = valor || null;
+    }
+  }
+  return limpio;
+}
+
 async function create(data) {
-  const requeridos = ['nombre_completo', 'cedula', 'correo', 'telefono', 'direccion'];
+  const requeridos = ['nombre_completo', 'cedula', 'telefono'];
   const faltante = requeridos.find((campo) => !data[campo]);
   if (faltante) throw badRequest(`${faltante} es requerido`);
-  return repo.create(data);
+  return repo.create(normalizarOpcionales({ correo: null, direccion: null, ...data }));
 }
 
 async function update(id, data) {
   const actual = await getById(id);
-  return repo.update(id, { ...actual, ...data });
+  return repo.update(id, { ...actual, ...normalizarOpcionales(data) });
 }
 
 async function remove(id) {
