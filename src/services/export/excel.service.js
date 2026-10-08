@@ -1,6 +1,18 @@
 const ExcelJS = require('exceljs');
 
 const MONEY_FORMAT = '"$"#,##0';
+const DATE_FORMAT = 'dd/mm/yyyy';
+
+// Excel guarda la fecha en UTC: se rearma a medianoche UTC con el día local para que no arrastre hora ni se corra de día.
+function aFechaExcel(valor) {
+  if (valor === null || valor === undefined || valor === '') return null;
+  if (valor instanceof Date) {
+    if (Number.isNaN(valor.getTime())) return null;
+    return new Date(Date.UTC(valor.getFullYear(), valor.getMonth(), valor.getDate()));
+  }
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(valor));
+  return m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) : valor;
+}
 
 function estilarEncabezado(row) {
   row.font = { bold: true, color: { argb: 'FFFFFFFF' } };
@@ -19,9 +31,10 @@ function agregarTabla(sheet, { titulo, columnas, filas }) {
   estilarEncabezado(headerRow);
 
   filas.forEach((fila) => {
-    const row = sheet.addRow(columnas.map((c) => fila[c.key]));
+    const row = sheet.addRow(columnas.map((c) => (c.date ? aFechaExcel(fila[c.key]) : fila[c.key])));
     columnas.forEach((c, idx) => {
       if (c.money) row.getCell(idx + 1).numFmt = MONEY_FORMAT;
+      if (c.date) row.getCell(idx + 1).numFmt = DATE_FORMAT;
     });
   });
 
@@ -75,7 +88,7 @@ function sheetIngresos(workbook, data) {
     columnas: [
       { header: 'Referencia', key: 'id_arreglo', width: 12 },
       { header: 'Cliente', key: 'nombre_completo', width: 24 },
-      { header: 'Fecha', key: 'fecha_ingreso', width: 14 },
+      { header: 'Fecha', key: 'fecha_ingreso', width: 14, date: true },
       { header: 'Costo', key: 'valor', width: 14, money: true },
       { header: 'Cobrado', key: 'pagado', width: 14, money: true },
       { header: 'Pendiente', key: 'pendiente', width: 14, money: true },
@@ -131,8 +144,8 @@ function sheetArreglos(workbook, data) {
       { header: 'Cliente', key: 'nombre_completo', width: 24 },
       { header: 'Descripción', key: 'descripcion', width: 30 },
       { header: 'Estado', key: 'nombre_estado', width: 16 },
-      { header: 'Recibido', key: 'fecha_ingreso', width: 14 },
-      { header: 'Entrega', key: 'fecha_entrega', width: 14 },
+      { header: 'Recibido', key: 'fecha_ingreso', width: 14, date: true },
+      { header: 'Entrega', key: 'fecha_entrega', width: 14, date: true },
     ],
     filas: data.listado,
   });
