@@ -59,13 +59,18 @@ async function findById(id) {
   return rows[0];
 }
 
-async function create({ descripcion, fecha_ingreso, hora_ingreso, fecha_entrega, hora_entrega, valor, id_cliente, id_estado, id_usuario }) {
-  const [result] = await pool.query(
+/** Inserta y devuelve el id. `conn` permite usarlo dentro de una transacción. */
+async function insert({ descripcion, fecha_ingreso, hora_ingreso, fecha_entrega, hora_entrega, valor, id_cliente, id_estado, id_usuario }, conn = pool) {
+  const [result] = await conn.query(
     `INSERT INTO arreglos (descripcion, fecha_ingreso, hora_ingreso, fecha_entrega, hora_entrega, valor, id_cliente, id_estado, id_usuario)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [descripcion, fecha_ingreso, hora_ingreso, fecha_entrega, hora_entrega, valor, id_cliente, id_estado, id_usuario]
   );
-  return findById(result.insertId);
+  return result.insertId;
+}
+
+async function create(data) {
+  return findById(await insert(data));
 }
 
 async function update(id, { descripcion, fecha_ingreso, hora_ingreso, fecha_entrega, hora_entrega, valor, id_cliente, id_estado, id_usuario }) {
@@ -84,4 +89,4 @@ async function remove(id) {
   return result.affectedRows > 0;
 }
 
-module.exports = { findAll, findById, create, update, remove };
+module.exports = { insert, findAll, findById, create, update, remove };

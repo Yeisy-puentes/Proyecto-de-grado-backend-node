@@ -4,7 +4,7 @@ const excelService = require('../services/export/excel.service');
 const pdfService = require('../services/export/pdf.service');
 
 function rangoDesdeQuery(req) {
-  return { desde: req.query.desde, hasta: req.query.hasta };
+  return { desde: req.query.desde, hasta: req.query.hasta, agrupar: req.query.agrupar };
 }
 
 const getResumen = asyncHandler(async (req, res) => {

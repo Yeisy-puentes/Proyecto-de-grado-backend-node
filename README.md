@@ -57,7 +57,7 @@ Enviar el token en cada request: `Authorization: Bearer <token>`.
 | Usuarios       | `/api/usuarios`       | Solo rol Administrador |
 | Roles          | `/api/roles`          | Solo lectura |
 | Clientes       | `/api/clientes`       | `GET /?buscar=` para autocompletar por cédula/teléfono/nombre |
-| Arreglos       | `/api/arreglos`       | Filtros: `?id_estado=&id_cliente=&fecha_entrega=&q=`. `POST /:id/notificar` reenvía el correo de "listo" |
+| Arreglos       | `/api/arreglos`       | Filtros: `?id_estado=&id_cliente=&fecha_entrega=&q=`. `POST /:id/notificar` reenvía el correo de "listo". `POST` acepta `abono_inicial: { monto, id_tipo_pago, fecha_pago? }` (se guarda junto con el arreglo en una transacción) |
 | Estados        | `/api/estados`        | Pendiente, En Proceso, Listo, Entregado |
 | Pagos          | `/api/pagos` (filtro `?id_arreglo=`) | Valida que no se pague más del saldo pendiente |
 | Tipos de pago  | `/api/tipos-pago`     | Efectivo, Tarjeta, Transferencia, Nequi, Daviplata, Otro |
@@ -74,16 +74,19 @@ También se puede reenviar manualmente: `POST /api/arreglos/:id/notificar`.
 ## Reportes y exportación
 
 ```
-GET /api/reportes/resumen?desde=YYYY-MM-DD&hasta=YYYY-MM-DD
-GET /api/reportes/ingresos?desde=&hasta=
-GET /api/reportes/arreglos?desde=&hasta=
+GET /api/reportes/resumen?desde=YYYY-MM-DD&hasta=YYYY-MM-DD&agrupar=dia|semana|mes
+GET /api/reportes/ingresos?desde=&hasta=&agrupar=
+GET /api/reportes/arreglos?desde=&hasta=&agrupar=
 GET /api/reportes/clientes?desde=&hasta=
 
-GET /api/reportes/excel?tipo=resumen|ingresos|arreglos|clientes&desde=&hasta=
-GET /api/reportes/pdf?tipo=resumen|ingresos|arreglos|clientes&desde=&hasta=
+GET /api/reportes/excel?tipo=resumen|ingresos|arreglos|clientes&desde=&hasta=&agrupar=
+GET /api/reportes/pdf?tipo=resumen|ingresos|arreglos|clientes&desde=&hasta=&agrupar=
 ```
 
-`desde`/`hasta` son opcionales (por defecto, todo el histórico hasta hoy). Los reportes se calculan sobre `arreglos.fecha_ingreso` en ese rango; el saldo pendiente de cada arreglo se calcula como `valor - SUM(pagos.monto)`.
+`desde`/`hasta` son opcionales (por defecto, todo el histórico hasta hoy). `agrupar` define cómo se agrupan las series por período: `dia`, `semana` (desde el lunes) o `mes` (por defecto).
+
+- **Ingresos** (dinero cobrado): se calculan con `pagos.fecha_pago`, es decir, cuentan en el día en que se recibió el dinero.
+- **Arreglos, saldo pendiente y clientes**: se calculan sobre `arreglos.fecha_ingreso` en el rango; el saldo de cada arreglo es `valor - SUM(pagos.monto)`.
 
 ## Variables de entorno
 

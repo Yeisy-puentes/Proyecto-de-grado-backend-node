@@ -33,13 +33,18 @@ async function findByArreglo(idArreglo) {
   return rows;
 }
 
-async function create({ monto, fecha_pago, id_tipo_pago, id_arreglo }) {
-  const [result] = await pool.query(
+/** Inserta y devuelve el id. `conn` permite usarlo dentro de una transacción. */
+async function insert({ monto, fecha_pago, id_tipo_pago, id_arreglo }, conn = pool) {
+  const [result] = await conn.query(
     `INSERT INTO pagos (monto, fecha_pago, id_tipo_pago, id_arreglo)
      VALUES (?, ?, ?, ?)`,
     [monto, fecha_pago, id_tipo_pago, id_arreglo]
   );
-  return findById(result.insertId);
+  return result.insertId;
+}
+
+async function create(data) {
+  return findById(await insert(data));
 }
 
 async function update(id, { monto, fecha_pago, id_tipo_pago, id_arreglo }) {
@@ -65,4 +70,4 @@ async function sumPagosByArreglo(idArreglo) {
   return Number(rows[0].total);
 }
 
-module.exports = { findAll, findById, findByArreglo, create, update, remove, sumPagosByArreglo };
+module.exports = { insert, findAll, findById, findByArreglo, create, update, remove, sumPagosByArreglo };

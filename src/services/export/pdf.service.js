@@ -1,5 +1,6 @@
 const PDFDocument = require('pdfkit');
 const formatMoney = require('../../utils/formatMoney');
+const { nombreAgrupacion, etiquetaPeriodo } = require('../../utils/periodo');
 
 const EMPRESA_NOMBRE = process.env.EMPRESA_NOMBRE || 'Interfajas';
 const MARGEN = 40;
@@ -10,7 +11,6 @@ const RELLENO_CELDA = 4;
 const COLOR_PRIMARIO = '#1e3a8a';
 const COLOR_FILA_ALTERNA = '#f1f5f9';
 const COLOR_LINEA = '#e2e8f0';
-const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
 const dos = (n) => String(n).padStart(2, '0');
 
@@ -25,16 +25,10 @@ function formatearFecha(valor) {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : String(valor);
 }
 
-// '2026-01' -> 'ene 2026'
-function formatearMes(valor) {
-  const m = /^(\d{4})-(\d{2})$/.exec(String(valor ?? ''));
-  return m ? `${MESES[Number(m[2]) - 1]} ${m[1]}` : String(valor ?? '');
-}
-
 function formatearCelda(columna, valor) {
   if (columna.money) return formatMoney(valor);
   if (columna.date) return formatearFecha(valor);
-  if (columna.mes) return formatearMes(valor);
+  if (columna.periodo) return etiquetaPeriodo(valor, columna.periodo);
   if (columna.ref) return valor === null || valor === undefined ? '' : `R${valor}`;
   return String(valor ?? '');
 }
@@ -157,13 +151,13 @@ function generarResumen(doc, data) {
   });
 
   dibujarTabla(doc, {
-    titulo: 'Ingresos por mes',
+    titulo: `Ingresos por ${nombreAgrupacion(data.agrupacion)}`,
     columnas: [
-      { header: 'Mes', key: 'mes', width: ANCHO_UTIL / 3, mes: true },
-      { header: 'Facturado', key: 'facturado', width: ANCHO_UTIL / 3, align: 'right', money: true },
+      { header: 'Período', key: 'periodo', width: ANCHO_UTIL / 3, periodo: data.agrupacion },
+      { header: 'Pagos', key: 'pagos', width: ANCHO_UTIL / 3, align: 'right' },
       { header: 'Cobrado', key: 'cobrado', width: ANCHO_UTIL / 3, align: 'right', money: true },
     ],
-    filas: data.ingresosPorMes,
+    filas: data.ingresosPorPeriodo,
   });
 }
 
@@ -171,14 +165,13 @@ function generarIngresos(doc, data) {
   encabezado(doc, `Ingresos — ${rango(data)}`);
 
   dibujarTabla(doc, {
-    titulo: 'Detalle de arreglos',
+    titulo: 'Pagos recibidos',
     columnas: [
-      { header: 'Ref.', key: 'id_arreglo', width: 45, ref: true },
-      { header: 'Cliente', key: 'nombre_completo', width: 160 },
-      { header: 'Fecha', key: 'fecha_ingreso', width: 62, date: true },
-      { header: 'Costo', key: 'valor', width: 83, align: 'right', money: true },
-      { header: 'Cobrado', key: 'pagado', width: 83, align: 'right', money: true },
-      { header: 'Pendiente', key: 'pendiente', width: 82.28, align: 'right', money: true },
+      { header: 'Fecha', key: 'fecha_pago', width: 70, date: true },
+      { header: 'Ref.', key: 'id_arreglo', width: 50, ref: true },
+      { header: 'Cliente', key: 'nombre_completo', width: 180 },
+      { header: 'Método', key: 'tipo_pago', width: 100 },
+      { header: 'Monto', key: 'monto', width: 115.28, align: 'right', money: true },
     ],
     filas: data.detalle,
   });
@@ -186,21 +179,30 @@ function generarIngresos(doc, data) {
   dibujarTabla(doc, {
     titulo: 'Totales del período',
     columnas: [
-      { header: 'Costo total', key: 'valor', width: ANCHO_UTIL / 3, align: 'right', money: true },
-      { header: 'Cobrado total', key: 'pagado', width: ANCHO_UTIL / 3, align: 'right', money: true },
-      { header: 'Pendiente total', key: 'pendiente', width: ANCHO_UTIL / 3, align: 'right', money: true },
+      { header: 'Pagos', key: 'pagos', width: ANCHO_UTIL / 2, align: 'right' },
+      { header: 'Total cobrado', key: 'cobrado', width: ANCHO_UTIL / 2, align: 'right', money: true },
     ],
     filas: [data.totales],
   });
 
   dibujarTabla(doc, {
-    titulo: 'Ingresos vs pendiente por mes',
+    titulo: `Ingresos por ${nombreAgrupacion(data.agrupacion)}`,
     columnas: [
-      { header: 'Mes', key: 'mes', width: ANCHO_UTIL / 3, mes: true },
+      { header: 'Período', key: 'periodo', width: ANCHO_UTIL / 3, periodo: data.agrupacion },
+      { header: 'Pagos', key: 'pagos', width: ANCHO_UTIL / 3, align: 'right' },
       { header: 'Cobrado', key: 'cobrado', width: ANCHO_UTIL / 3, align: 'right', money: true },
-      { header: 'Pendiente', key: 'pendiente', width: ANCHO_UTIL / 3, align: 'right', money: true },
     ],
-    filas: data.porMes,
+    filas: data.porPeriodo,
+  });
+
+  dibujarTabla(doc, {
+    titulo: 'Por método de pago',
+    columnas: [
+      { header: 'Método', key: 'tipo_pago', width: ANCHO_UTIL / 3 },
+      { header: 'Pagos', key: 'pagos', width: ANCHO_UTIL / 3, align: 'right' },
+      { header: 'Cobrado', key: 'cobrado', width: ANCHO_UTIL / 3, align: 'right', money: true },
+    ],
+    filas: data.porTipoPago,
   });
 }
 
@@ -214,9 +216,9 @@ function generarArreglos(doc, data) {
   });
 
   dibujarTabla(doc, {
-    titulo: 'Por mes',
-    columnas: [{ header: 'Mes', key: 'mes', width: ANCHO_UTIL / 2, mes: true }, { header: 'Total', key: 'total', width: ANCHO_UTIL / 2, align: 'right' }],
-    filas: data.porMes,
+    titulo: `Por ${nombreAgrupacion(data.agrupacion)}`,
+    columnas: [{ header: 'Período', key: 'periodo', width: ANCHO_UTIL / 2, periodo: data.agrupacion }, { header: 'Total', key: 'total', width: ANCHO_UTIL / 2, align: 'right' }],
+    filas: data.porPeriodo,
   });
 
   dibujarTabla(doc, {

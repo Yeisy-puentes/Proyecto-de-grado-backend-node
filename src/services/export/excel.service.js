@@ -1,7 +1,12 @@
 const ExcelJS = require('exceljs');
+const { nombreAgrupacion, etiquetaPeriodo } = require('../../utils/periodo');
 
 const MONEY_FORMAT = '"$"#,##0';
 const DATE_FORMAT = 'dd/mm/yyyy';
+
+function conEtiqueta(filas, agrupacion) {
+  return filas.map((f) => ({ ...f, periodo: etiquetaPeriodo(f.periodo, agrupacion) }));
+}
 
 // Excel guarda la fecha en UTC: se rearma a medianoche UTC con el día local para que no arrastre hora ni se corra de día.
 function aFechaExcel(valor) {
@@ -71,27 +76,26 @@ function sheetResumen(workbook, data) {
   });
 
   agregarTabla(sheet, {
-    titulo: 'Ingresos por mes',
+    titulo: `Ingresos por ${nombreAgrupacion(data.agrupacion)}`,
     columnas: [
-      { header: 'Mes', key: 'mes', width: 14 },
-      { header: 'Facturado', key: 'facturado', width: 16, money: true },
+      { header: 'Período', key: 'periodo', width: 24 },
+      { header: 'Pagos', key: 'pagos', width: 10 },
       { header: 'Cobrado', key: 'cobrado', width: 16, money: true },
     ],
-    filas: data.ingresosPorMes,
+    filas: conEtiqueta(data.ingresosPorPeriodo, data.agrupacion),
   });
 }
 
 function sheetIngresos(workbook, data) {
   const sheet = workbook.addWorksheet('Ingresos');
   agregarTabla(sheet, {
-    titulo: `Detalle de ingresos ${data.desde} a ${data.hasta}`,
+    titulo: `Pagos recibidos ${data.desde} a ${data.hasta}`,
     columnas: [
+      { header: 'Fecha de pago', key: 'fecha_pago', width: 14, date: true },
       { header: 'Referencia', key: 'id_arreglo', width: 12 },
       { header: 'Cliente', key: 'nombre_completo', width: 24 },
-      { header: 'Fecha', key: 'fecha_ingreso', width: 14, date: true },
-      { header: 'Costo', key: 'valor', width: 14, money: true },
-      { header: 'Cobrado', key: 'pagado', width: 14, money: true },
-      { header: 'Pendiente', key: 'pendiente', width: 14, money: true },
+      { header: 'Método', key: 'tipo_pago', width: 16 },
+      { header: 'Monto', key: 'monto', width: 14, money: true },
     ],
     filas: data.detalle,
   });
@@ -99,21 +103,30 @@ function sheetIngresos(workbook, data) {
   agregarTabla(sheet, {
     titulo: 'Total del período',
     columnas: [
-      { header: 'Costo total', key: 'valor', width: 16, money: true },
-      { header: 'Cobrado total', key: 'pagado', width: 16, money: true },
-      { header: 'Pendiente total', key: 'pendiente', width: 16, money: true },
+      { header: 'Pagos', key: 'pagos', width: 12 },
+      { header: 'Total cobrado', key: 'cobrado', width: 16, money: true },
     ],
     filas: [data.totales],
   });
 
   agregarTabla(sheet, {
-    titulo: 'Ingresos vs pendiente por mes',
+    titulo: `Ingresos por ${nombreAgrupacion(data.agrupacion)}`,
     columnas: [
-      { header: 'Mes', key: 'mes', width: 14 },
+      { header: 'Período', key: 'periodo', width: 24 },
+      { header: 'Pagos', key: 'pagos', width: 10 },
       { header: 'Cobrado', key: 'cobrado', width: 16, money: true },
-      { header: 'Pendiente', key: 'pendiente', width: 16, money: true },
     ],
-    filas: data.porMes,
+    filas: conEtiqueta(data.porPeriodo, data.agrupacion),
+  });
+
+  agregarTabla(sheet, {
+    titulo: 'Ingresos por método de pago',
+    columnas: [
+      { header: 'Método', key: 'tipo_pago', width: 24 },
+      { header: 'Pagos', key: 'pagos', width: 10 },
+      { header: 'Cobrado', key: 'cobrado', width: 16, money: true },
+    ],
+    filas: data.porTipoPago,
   });
 }
 
@@ -129,12 +142,12 @@ function sheetArreglos(workbook, data) {
   });
 
   agregarTabla(sheet, {
-    titulo: 'Arreglos por mes',
+    titulo: `Arreglos por ${nombreAgrupacion(data.agrupacion)}`,
     columnas: [
-      { header: 'Mes', key: 'mes', width: 14 },
+      { header: 'Período', key: 'periodo', width: 24 },
       { header: 'Total', key: 'total', width: 12 },
     ],
-    filas: data.porMes,
+    filas: conEtiqueta(data.porPeriodo, data.agrupacion),
   });
 
   agregarTabla(sheet, {
