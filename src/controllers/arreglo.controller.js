@@ -11,7 +11,8 @@ const getById = asyncHandler(async (req, res) => {
 });
 
 const create = asyncHandler(async (req, res) => {
-  const item = await service.create(req.body);
+  // El usuario que registra el arreglo sale del token (req.usuario.sub), no del body.
+  const item = await service.create({ ...req.body, id_usuario: req.usuario?.sub ?? null });
   res.status(201).json(item);
 });
 

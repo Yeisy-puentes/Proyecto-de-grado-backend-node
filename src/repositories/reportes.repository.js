@@ -16,18 +16,55 @@ const ARREGLO_EN_RANGO = `
   WHERE a.fecha_ingreso BETWEEN ? AND ?
 `;
 
-async function getResumenGeneral(desde, hasta) {
+// Los ingresos se cuentan por la fecha en que se recibió el dinero (fecha_pago),
+// no por la fecha en que entró el arreglo.
+const PAGO_EN_RANGO = `
+  SELECT
+    pg.id_pago, pg.monto, pg.fecha_pago, pg.id_arreglo,
+    tp.tipo_pago,
+    a.descripcion, a.id_cliente,
+    p.nombre_completo
+  FROM pagos pg
+  JOIN tipo_pago tp ON tp.id_tipo_pago = pg.id_tipo_pago
+  JOIN arreglos a ON a.id_arreglo = pg.id_arreglo
+  JOIN clientes p ON p.id_cliente = a.id_cliente
+  WHERE pg.fecha_pago BETWEEN ? AND ?
+`;
+
+// Clave del período: 'YYYY-MM-DD' (día), lunes de la semana 'YYYY-MM-DD' (semana) o 'YYYY-MM' (mes).
+// `agrupacion` ya viene validada por el service, por eso se puede interpolar.
+function expresionPeriodo(columna, agrupacion) {
+  if (agrupacion === 'dia') return `DATE_FORMAT(${columna}, '%Y-%m-%d')`;
+  if (agrupacion === 'semana') return `DATE_FORMAT(DATE_SUB(${columna}, INTERVAL WEEKDAY(${columna}) DAY), '%Y-%m-%d')`;
+  return `DATE_FORMAT(${columna}, '%Y-%m')`;
+}
+
+async function ingresosPorPeriodo(desde, hasta, agrupacion) {
+  const [rows] = await pool.query(
+    `SELECT ${expresionPeriodo('fecha_pago', agrupacion)} AS periodo,
+            COALESCE(SUM(monto), 0) AS cobrado,
+            COUNT(*) AS pagos
+     FROM (${PAGO_EN_RANGO}) t
+     GROUP BY periodo ORDER BY periodo`,
+    [desde, hasta]
+  );
+  return rows;
+}
+
+async function getResumenGeneral(desde, hasta, agrupacion) {
   const params = [desde, hasta];
 
+  // arreglos_periodo, pendiente y clientes: arreglos recibidos en el período.
+  // cobrado: dinero recibido en el período (pagos por fecha_pago).
   const [[totales]] = await pool.query(
     `SELECT
        COUNT(*) AS arreglos_periodo,
        COALESCE(SUM(valor), 0) AS valor_total,
-       COALESCE(SUM(pagado), 0) AS cobrado,
+       (SELECT COALESCE(SUM(monto), 0) FROM pagos WHERE fecha_pago BETWEEN ? AND ?) AS cobrado,
        COALESCE(SUM(valor - pagado), 0) AS pendiente,
        COUNT(DISTINCT id_cliente) AS clientes_activos
      FROM (${ARREGLO_EN_RANGO}) t`,
-    params
+    [...params, ...params]
   );
 
   const [porEstado] = await pool.query(
@@ -35,47 +72,38 @@ async function getResumenGeneral(desde, hasta) {
     params
   );
 
-  const [ingresosPorMes] = await pool.query(
-    `SELECT DATE_FORMAT(fecha_ingreso, '%Y-%m') AS mes,
-            COALESCE(SUM(pagado), 0) AS cobrado,
-            COALESCE(SUM(valor), 0) AS facturado
-     FROM (${ARREGLO_EN_RANGO}) t
-     GROUP BY mes ORDER BY mes`,
-    params
-  );
+  const ingresos = await ingresosPorPeriodo(desde, hasta, agrupacion);
 
-  return { totales, porEstado, ingresosPorMes };
+  return { totales, porEstado, ingresosPorPeriodo: ingresos };
 }
 
-async function getIngresos(desde, hasta) {
+async function getIngresos(desde, hasta, agrupacion) {
   const params = [desde, hasta];
 
   const [detalle] = await pool.query(
-    `SELECT * FROM (${ARREGLO_EN_RANGO}) t ORDER BY fecha_ingreso DESC`,
+    `SELECT * FROM (${PAGO_EN_RANGO}) t ORDER BY fecha_pago DESC, id_pago DESC`,
     params
   );
 
-  const [porMes] = await pool.query(
-    `SELECT DATE_FORMAT(fecha_ingreso, '%Y-%m') AS mes,
-            COALESCE(SUM(pagado), 0) AS cobrado,
-            COALESCE(SUM(pendiente), 0) AS pendiente
-     FROM (${ARREGLO_EN_RANGO}) t
-     GROUP BY mes ORDER BY mes`,
+  const porPeriodo = await ingresosPorPeriodo(desde, hasta, agrupacion);
+
+  const [porTipoPago] = await pool.query(
+    `SELECT tipo_pago, COALESCE(SUM(monto), 0) AS cobrado, COUNT(*) AS pagos
+     FROM (${PAGO_EN_RANGO}) t
+     GROUP BY tipo_pago ORDER BY cobrado DESC`,
     params
   );
 
   const [[totales]] = await pool.query(
-    `SELECT COALESCE(SUM(valor), 0) AS valor,
-            COALESCE(SUM(pagado), 0) AS pagado,
-            COALESCE(SUM(pendiente), 0) AS pendiente
-     FROM (${ARREGLO_EN_RANGO}) t`,
+    `SELECT COALESCE(SUM(monto), 0) AS cobrado, COUNT(*) AS pagos
+     FROM (${PAGO_EN_RANGO}) t`,
     params
   );
 
-  return { detalle, porMes, totales };
+  return { detalle, porPeriodo, porTipoPago, totales };
 }
 
-async function getArreglosReporte(desde, hasta) {
+async function getArreglosReporte(desde, hasta, agrupacion) {
   const params = [desde, hasta];
 
   const [porEstado] = await pool.query(
@@ -83,10 +111,10 @@ async function getArreglosReporte(desde, hasta) {
     params
   );
 
-  const [porMes] = await pool.query(
-    `SELECT DATE_FORMAT(fecha_ingreso, '%Y-%m') AS mes, COUNT(*) AS total
+  const [porPeriodo] = await pool.query(
+    `SELECT ${expresionPeriodo('fecha_ingreso', agrupacion)} AS periodo, COUNT(*) AS total
      FROM (${ARREGLO_EN_RANGO}) t
-     GROUP BY mes ORDER BY mes`,
+     GROUP BY periodo ORDER BY periodo`,
     params
   );
 
@@ -97,7 +125,7 @@ async function getArreglosReporte(desde, hasta) {
     params
   );
 
-  return { porEstado, porMes, listado };
+  return { porEstado, porPeriodo, listado };
 }
 
 async function getClientesReporte(desde, hasta) {

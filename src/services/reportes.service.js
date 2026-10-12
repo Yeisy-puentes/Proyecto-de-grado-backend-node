@@ -1,31 +1,39 @@
 const repo = require('../repositories/reportes.repository');
 
 const TIPOS_VALIDOS = ['resumen', 'ingresos', 'arreglos', 'clientes'];
+const AGRUPACIONES_VALIDAS = ['dia', 'semana', 'mes'];
 
 function hoyISO() {
   return new Date().toISOString().slice(0, 10);
 }
 
-function resolverRango({ desde, hasta }) {
+function resolverRango({ desde, hasta, agrupar }) {
+  const agrupacion = agrupar || 'mes';
+  if (!AGRUPACIONES_VALIDAS.includes(agrupacion)) {
+    const err = new Error(`agrupar inválido, debe ser uno de: ${AGRUPACIONES_VALIDAS.join(', ')}`);
+    err.status = 400;
+    throw err;
+  }
   return {
     desde: desde || '1970-01-01',
     hasta: hasta || hoyISO(),
+    agrupacion,
   };
 }
 
 async function getResumen(rango) {
-  const { desde, hasta } = resolverRango(rango);
-  return { desde, hasta, ...(await repo.getResumenGeneral(desde, hasta)) };
+  const { desde, hasta, agrupacion } = resolverRango(rango);
+  return { desde, hasta, agrupacion, ...(await repo.getResumenGeneral(desde, hasta, agrupacion)) };
 }
 
 async function getIngresos(rango) {
-  const { desde, hasta } = resolverRango(rango);
-  return { desde, hasta, ...(await repo.getIngresos(desde, hasta)) };
+  const { desde, hasta, agrupacion } = resolverRango(rango);
+  return { desde, hasta, agrupacion, ...(await repo.getIngresos(desde, hasta, agrupacion)) };
 }
 
 async function getArreglos(rango) {
-  const { desde, hasta } = resolverRango(rango);
-  return { desde, hasta, ...(await repo.getArreglosReporte(desde, hasta)) };
+  const { desde, hasta, agrupacion } = resolverRango(rango);
+  return { desde, hasta, agrupacion, ...(await repo.getArreglosReporte(desde, hasta, agrupacion)) };
 }
 
 async function getClientes(rango) {

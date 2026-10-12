@@ -1,59 +1,135 @@
 const PDFDocument = require('pdfkit');
 const formatMoney = require('../../utils/formatMoney');
+const { nombreAgrupacion, etiquetaPeriodo } = require('../../utils/periodo');
 
 const EMPRESA_NOMBRE = process.env.EMPRESA_NOMBRE || 'Interfajas';
 const MARGEN = 40;
 const ANCHO_UTIL = 595.28 - MARGEN * 2;
 
+const TAMANO_FUENTE = 9;
+const RELLENO_CELDA = 4;
+const COLOR_PRIMARIO = '#1e3a8a';
+const COLOR_FILA_ALTERNA = '#f1f5f9';
+const COLOR_LINEA = '#e2e8f0';
+
+const dos = (n) => String(n).padStart(2, '0');
+
+// dd/mm/aaaa con los componentes locales (sin toISOString, para no correr el día por la zona horaria).
+function formatearFecha(valor) {
+  if (valor === null || valor === undefined || valor === '') return '—';
+  if (valor instanceof Date) {
+    if (Number.isNaN(valor.getTime())) return '—';
+    return `${dos(valor.getDate())}/${dos(valor.getMonth() + 1)}/${valor.getFullYear()}`;
+  }
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(valor));
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : String(valor);
+}
+
+function formatearCelda(columna, valor) {
+  if (columna.money) return formatMoney(valor);
+  if (columna.date) return formatearFecha(valor);
+  if (columna.periodo) return etiquetaPeriodo(valor, columna.periodo);
+  if (columna.ref) return valor === null || valor === undefined ? '' : `R${valor}`;
+  return String(valor ?? '');
+}
+
+function limiteInferior(doc) {
+  return doc.page.height - doc.page.margins.bottom;
+}
+
 function encabezado(doc, subtitulo) {
-  doc.fontSize(18).fillColor('#1e3a8a').text(EMPRESA_NOMBRE, MARGEN, MARGEN);
-  doc.fontSize(11).fillColor('#334155').text(subtitulo, MARGEN, MARGEN + 24);
-  doc.moveDown(2);
+  doc.font('Helvetica-Bold').fontSize(18).fillColor(COLOR_PRIMARIO).text(EMPRESA_NOMBRE, MARGEN, MARGEN);
+  doc.font('Helvetica').fontSize(11).fillColor('#334155').text(subtitulo, MARGEN, MARGEN + 24);
+  doc.moveTo(MARGEN, MARGEN + 42).lineTo(MARGEN + ANCHO_UTIL, MARGEN + 42).lineWidth(1).strokeColor(COLOR_PRIMARIO).stroke();
+  doc.y = MARGEN + 56;
   doc.fillColor('#000000');
 }
 
 function dibujarTabla(doc, { titulo, columnas, filas }) {
-  if (doc.y > 700) doc.addPage();
+  // Los anchos siempre suman exactamente ANCHO_UTIL.
+  const definidos = columnas.map((c) => c.width || ANCHO_UTIL / columnas.length);
+  const sumaDefinidos = definidos.reduce((a, b) => a + b, 0);
+  const anchos = definidos.map((w) => (w * ANCHO_UTIL) / sumaDefinidos);
+  const startX = MARGEN;
 
-  if (titulo) {
-    doc.fontSize(13).fillColor('#1e3a8a').text(titulo, MARGEN, doc.y);
-    doc.moveDown(0.5);
-    doc.fillColor('#000000');
+  function alturaFila(textos, header) {
+    doc.font(header ? 'Helvetica-Bold' : 'Helvetica').fontSize(TAMANO_FUENTE);
+    const alturaLinea = doc.currentLineHeight(true);
+    const maxTexto = textos.reduce(
+      (max, texto, idx) => Math.max(max, texto ? doc.heightOfString(texto, { width: anchos[idx] - 6 }) : alturaLinea),
+      alturaLinea
+    );
+    return maxTexto + RELLENO_CELDA * 2;
   }
 
-  const anchos = columnas.map((c) => c.width || ANCHO_UTIL / columnas.length);
-  const startX = MARGEN;
-  let y = doc.y;
-
-  function dibujarFila(valores, { header = false } = {}) {
-    if (y > 760) {
-      doc.addPage();
-      y = MARGEN;
-    }
-    let x = startX;
-    doc.fontSize(9).font(header ? 'Helvetica-Bold' : 'Helvetica');
+  function pintarFila(textos, y, alto, { header = false, alterna = false } = {}) {
     if (header) {
-      doc.rect(startX, y - 2, anchos.reduce((a, b) => a + b, 0), 16).fill('#1e3a8a');
-      doc.fillColor('#ffffff');
-    } else {
-      doc.fillColor('#000000');
+      doc.rect(startX, y, ANCHO_UTIL, alto).fill(COLOR_PRIMARIO);
+    } else if (alterna) {
+      doc.rect(startX, y, ANCHO_UTIL, alto).fill(COLOR_FILA_ALTERNA);
     }
-    valores.forEach((valor, idx) => {
-      doc.text(String(valor ?? ''), x + 3, y, { width: anchos[idx] - 6, align: columnas[idx].align || 'left' });
+    if (!header) {
+      doc.moveTo(startX, y + alto).lineTo(startX + ANCHO_UTIL, y + alto).lineWidth(0.5).strokeColor(COLOR_LINEA).stroke();
+    }
+
+    doc.font(header ? 'Helvetica-Bold' : 'Helvetica').fontSize(TAMANO_FUENTE).fillColor(header ? '#ffffff' : '#000000');
+    let x = startX;
+    textos.forEach((texto, idx) => {
+      doc.text(texto, x + 3, y + RELLENO_CELDA, { width: anchos[idx] - 6, align: columnas[idx].align || 'left' });
       x += anchos[idx];
     });
     doc.fillColor('#000000');
-    y += 18;
   }
 
-  dibujarFila(columnas.map((c) => c.header), { header: true });
-  filas.forEach((fila) => dibujarFila(columnas.map((c) => (c.money ? formatMoney(fila[c.key]) : fila[c.key]))));
+  const textosHeader = columnas.map((c) => c.header);
+  const altoHeader = alturaFila(textosHeader, true);
+  const filasTexto = filas.map((fila) => columnas.map((c) => formatearCelda(c, fila[c.key])));
+  const altoPrimera = filasTexto.length ? alturaFila(filasTexto[0], false) : 0;
 
-  doc.y = y + 12;
+  // El título solo se queda en esta página si caben debajo el encabezado y al menos una fila.
+  let altoTitulo = 0;
+  if (titulo) {
+    doc.font('Helvetica-Bold').fontSize(13);
+    altoTitulo = doc.heightOfString(titulo, { width: ANCHO_UTIL }) + 6;
+  }
+  if (doc.y + altoTitulo + altoHeader + altoPrimera > limiteInferior(doc)) {
+    doc.addPage();
+    doc.y = doc.page.margins.top;
+  }
+
+  if (titulo) {
+    doc.font('Helvetica-Bold').fontSize(13).fillColor(COLOR_PRIMARIO).text(titulo, MARGEN, doc.y, { width: ANCHO_UTIL });
+    doc.y += 6;
+    doc.fillColor('#000000');
+  }
+
+  let y = doc.y;
+  pintarFila(textosHeader, y, altoHeader, { header: true });
+  y += altoHeader;
+
+  filasTexto.forEach((textos, i) => {
+    const alto = alturaFila(textos, false);
+    // Una fila nunca se parte: si no cabe, nueva página y se repite el encabezado de la tabla.
+    if (y + alto > limiteInferior(doc)) {
+      doc.addPage();
+      y = doc.page.margins.top;
+      pintarFila(textosHeader, y, altoHeader, { header: true });
+      y += altoHeader;
+    }
+    pintarFila(textos, y, alto, { alterna: i % 2 === 1 });
+    y += alto;
+  });
+
+  doc.x = MARGEN;
+  doc.y = y + 18;
+}
+
+function rango(data) {
+  return `${formatearFecha(data.desde)} a ${formatearFecha(data.hasta)}`;
 }
 
 function generarResumen(doc, data) {
-  encabezado(doc, `Resumen General — ${data.desde} a ${data.hasta}`);
+  encabezado(doc, `Resumen General — ${rango(data)}`);
 
   dibujarTabla(doc, {
     columnas: [
@@ -75,28 +151,27 @@ function generarResumen(doc, data) {
   });
 
   dibujarTabla(doc, {
-    titulo: 'Ingresos por mes',
+    titulo: `Ingresos por ${nombreAgrupacion(data.agrupacion)}`,
     columnas: [
-      { header: 'Mes', key: 'mes', width: ANCHO_UTIL / 3 },
-      { header: 'Facturado', key: 'facturado', width: ANCHO_UTIL / 3, align: 'right', money: true },
+      { header: 'Período', key: 'periodo', width: ANCHO_UTIL / 3, periodo: data.agrupacion },
+      { header: 'Pagos', key: 'pagos', width: ANCHO_UTIL / 3, align: 'right' },
       { header: 'Cobrado', key: 'cobrado', width: ANCHO_UTIL / 3, align: 'right', money: true },
     ],
-    filas: data.ingresosPorMes,
+    filas: data.ingresosPorPeriodo,
   });
 }
 
 function generarIngresos(doc, data) {
-  encabezado(doc, `Ingresos — ${data.desde} a ${data.hasta}`);
+  encabezado(doc, `Ingresos — ${rango(data)}`);
 
   dibujarTabla(doc, {
-    titulo: 'Detalle de arreglos',
+    titulo: 'Pagos recibidos',
     columnas: [
-      { header: 'Ref.', key: 'id_arreglo', width: 40 },
-      { header: 'Cliente', key: 'nombre_completo', width: 150 },
-      { header: 'Fecha', key: 'fecha_ingreso', width: 80 },
-      { header: 'Costo', key: 'valor', width: 90, align: 'right', money: true },
-      { header: 'Cobrado', key: 'pagado', width: 90, align: 'right', money: true },
-      { header: 'Pendiente', key: 'pendiente', width: 65.28, align: 'right', money: true },
+      { header: 'Fecha', key: 'fecha_pago', width: 70, date: true },
+      { header: 'Ref.', key: 'id_arreglo', width: 50, ref: true },
+      { header: 'Cliente', key: 'nombre_completo', width: 180 },
+      { header: 'Método', key: 'tipo_pago', width: 100 },
+      { header: 'Monto', key: 'monto', width: 115.28, align: 'right', money: true },
     ],
     filas: data.detalle,
   });
@@ -104,26 +179,35 @@ function generarIngresos(doc, data) {
   dibujarTabla(doc, {
     titulo: 'Totales del período',
     columnas: [
-      { header: 'Costo total', key: 'valor', width: ANCHO_UTIL / 3, align: 'right', money: true },
-      { header: 'Cobrado total', key: 'pagado', width: ANCHO_UTIL / 3, align: 'right', money: true },
-      { header: 'Pendiente total', key: 'pendiente', width: ANCHO_UTIL / 3, align: 'right', money: true },
+      { header: 'Pagos', key: 'pagos', width: ANCHO_UTIL / 2, align: 'right' },
+      { header: 'Total cobrado', key: 'cobrado', width: ANCHO_UTIL / 2, align: 'right', money: true },
     ],
     filas: [data.totales],
   });
 
   dibujarTabla(doc, {
-    titulo: 'Ingresos vs pendiente por mes',
+    titulo: `Ingresos por ${nombreAgrupacion(data.agrupacion)}`,
     columnas: [
-      { header: 'Mes', key: 'mes', width: ANCHO_UTIL / 3 },
+      { header: 'Período', key: 'periodo', width: ANCHO_UTIL / 3, periodo: data.agrupacion },
+      { header: 'Pagos', key: 'pagos', width: ANCHO_UTIL / 3, align: 'right' },
       { header: 'Cobrado', key: 'cobrado', width: ANCHO_UTIL / 3, align: 'right', money: true },
-      { header: 'Pendiente', key: 'pendiente', width: ANCHO_UTIL / 3, align: 'right', money: true },
     ],
-    filas: data.porMes,
+    filas: data.porPeriodo,
+  });
+
+  dibujarTabla(doc, {
+    titulo: 'Por método de pago',
+    columnas: [
+      { header: 'Método', key: 'tipo_pago', width: ANCHO_UTIL / 3 },
+      { header: 'Pagos', key: 'pagos', width: ANCHO_UTIL / 3, align: 'right' },
+      { header: 'Cobrado', key: 'cobrado', width: ANCHO_UTIL / 3, align: 'right', money: true },
+    ],
+    filas: data.porTipoPago,
   });
 }
 
 function generarArreglos(doc, data) {
-  encabezado(doc, `Arreglos — ${data.desde} a ${data.hasta}`);
+  encabezado(doc, `Arreglos — ${rango(data)}`);
 
   dibujarTabla(doc, {
     titulo: 'Por estado',
@@ -132,27 +216,27 @@ function generarArreglos(doc, data) {
   });
 
   dibujarTabla(doc, {
-    titulo: 'Por mes',
-    columnas: [{ header: 'Mes', key: 'mes', width: ANCHO_UTIL / 2 }, { header: 'Total', key: 'total', width: ANCHO_UTIL / 2, align: 'right' }],
-    filas: data.porMes,
+    titulo: `Por ${nombreAgrupacion(data.agrupacion)}`,
+    columnas: [{ header: 'Período', key: 'periodo', width: ANCHO_UTIL / 2, periodo: data.agrupacion }, { header: 'Total', key: 'total', width: ANCHO_UTIL / 2, align: 'right' }],
+    filas: data.porPeriodo,
   });
 
   dibujarTabla(doc, {
     titulo: 'Listado del período',
     columnas: [
-      { header: 'Ref.', key: 'id_arreglo', width: 35 },
-      { header: 'Cliente', key: 'nombre_completo', width: 120 },
-      { header: 'Descripción', key: 'descripcion', width: 160 },
-      { header: 'Estado', key: 'nombre_estado', width: 70 },
-      { header: 'Recibido', key: 'fecha_ingreso', width: 65 },
-      { header: 'Entrega', key: 'fecha_entrega', width: 65.28 },
+      { header: 'Ref.', key: 'id_arreglo', width: 42, ref: true },
+      { header: 'Cliente', key: 'nombre_completo', width: 115 },
+      { header: 'Descripción', key: 'descripcion', width: 170 },
+      { header: 'Estado', key: 'nombre_estado', width: 64 },
+      { header: 'Recibido', key: 'fecha_ingreso', width: 62, date: true },
+      { header: 'Entrega', key: 'fecha_entrega', width: 62.28, date: true },
     ],
     filas: data.listado,
   });
 }
 
 function generarClientes(doc, data) {
-  encabezado(doc, `Clientes — ${data.desde} a ${data.hasta}`);
+  encabezado(doc, `Clientes — ${rango(data)}`);
 
   dibujarTabla(doc, {
     titulo: 'Resumen por cliente',
@@ -178,12 +262,32 @@ function generarClientes(doc, data) {
   });
 }
 
+function piesDePagina(doc) {
+  const ahora = new Date();
+  const generado = `Generado el ${formatearFecha(ahora)} ${dos(ahora.getHours())}:${dos(ahora.getMinutes())}`;
+  const { start, count } = doc.bufferedPageRange();
+
+  for (let i = start; i < start + count; i += 1) {
+    doc.switchToPage(i);
+    // El pie va dentro del margen inferior: se anula temporalmente para que pdfkit no cree otra página.
+    const margenInferior = doc.page.margins.bottom;
+    doc.page.margins.bottom = 0;
+    const y = doc.page.height - margenInferior + 14;
+    doc.font('Helvetica').fontSize(8).fillColor('#64748b');
+    doc.text(generado, MARGEN, y, { width: ANCHO_UTIL / 2, align: 'left', lineBreak: false });
+    doc.text(`Página ${i - start + 1} de ${count}`, MARGEN + ANCHO_UTIL / 2, y, { width: ANCHO_UTIL / 2, align: 'right', lineBreak: false });
+    doc.page.margins.bottom = margenInferior;
+  }
+  doc.fillColor('#000000');
+}
+
 const CONSTRUCTORES = { resumen: generarResumen, ingresos: generarIngresos, arreglos: generarArreglos, clientes: generarClientes };
 
 function streamPdf(tipo, data, res) {
-  const doc = new PDFDocument({ margin: MARGEN, size: 'A4' });
+  const doc = new PDFDocument({ margin: MARGEN, size: 'A4', bufferPages: true });
   doc.pipe(res);
   CONSTRUCTORES[tipo](doc, data);
+  piesDePagina(doc);
   doc.end();
 }
 

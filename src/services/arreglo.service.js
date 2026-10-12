@@ -1,4 +1,7 @@
+const pool = require('../config/db');
 const repo = require('../repositories/arreglo.repository');
+const pagosRepo = require('../repositories/pagos.repository');
+const tipoPagoRepo = require('../repositories/tipoPago.repository');
 const estadoRepo = require('../repositories/estado.repository');
 const emailService = require('../services/email.service');
 const { normalizarHora } = require('../utils/hora');
@@ -87,17 +90,53 @@ async function create(data) {
   const hora_entrega = normalizarHora(data.hora_entrega, 'hora_entrega');
   validarHoras({ fecha_ingreso: data.fecha_ingreso, hora_ingreso, fecha_entrega: data.fecha_entrega, hora_entrega });
 
-  return repo.create({
-    descripcion: data.descripcion ?? null,
-    fecha_ingreso: data.fecha_ingreso,
-    hora_ingreso,
-    fecha_entrega: data.fecha_entrega ?? null,
-    hora_entrega,
-    valor: data.valor,
-    id_cliente: data.id_cliente,
-    id_estado,
-    id_usuario: data.id_usuario ?? null,
-  });
+  const abono = await validarAbonoInicial(data.abono_inicial, Number(data.valor), data.fecha_ingreso);
+
+  // El arreglo y su abono se guardan juntos: si falla el abono, no queda el arreglo a medias.
+  const conn = await pool.getConnection();
+  let id;
+  try {
+    await conn.beginTransaction();
+    id = await repo.insert({
+      descripcion: data.descripcion ?? null,
+      fecha_ingreso: data.fecha_ingreso,
+      hora_ingreso,
+      fecha_entrega: data.fecha_entrega ?? null,
+      hora_entrega,
+      valor: data.valor,
+      id_cliente: data.id_cliente,
+      id_estado,
+      id_usuario: data.id_usuario ?? null,
+    }, conn);
+    if (abono) await pagosRepo.insert({ ...abono, id_arreglo: id }, conn);
+    await conn.commit();
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+
+  return repo.findById(id);
+}
+
+/** Abono opcional al crear el arreglo: { monto, id_tipo_pago, fecha_pago? }. Devuelve null si no hay abono. */
+async function validarAbonoInicial(abono, valor, fechaIngreso) {
+  if (!abono || !Number(abono.monto)) return null;
+
+  const monto = Number(abono.monto);
+  if (monto < 0) throw badRequest('El abono debe ser mayor a 0');
+  if (monto > valor) throw badRequest('El abono no puede ser mayor al valor del arreglo');
+  if (!abono.id_tipo_pago) throw badRequest('Selecciona el método de pago del abono');
+
+  const tipoPago = await tipoPagoRepo.findById(abono.id_tipo_pago);
+  if (!tipoPago) throw badRequest('id_tipo_pago inválido');
+
+  return {
+    monto,
+    id_tipo_pago: tipoPago.id_tipo_pago,
+    fecha_pago: abono.fecha_pago || fechaIngreso,
+  };
 }
 
 async function update(id, data) {
@@ -128,7 +167,8 @@ async function update(id, data) {
     valor: data.valor ?? actual.valor,
     id_cliente: data.id_cliente ?? actual.id_cliente,
     id_estado,
-    id_usuario: data.id_usuario ?? actual.id_usuario,
+    // Quien registró el arreglo no cambia al editarlo.
+    id_usuario: actual.id_usuario,
   });
 
   const resultadoCorreo = await notificarSiListo(actualizado, actual.id_estado);

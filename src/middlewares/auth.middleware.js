@@ -1,6 +1,7 @@
 const { verificarToken } = require('../utils/jwt');
+const usuarioRepo = require('../repositories/usuario.repository');
 
-function authMiddleware(req, res, next) {
+async function authMiddleware(req, res, next) {
   const header = req.headers.authorization || '';
   const [scheme, token] = header.split(' ');
 
@@ -8,12 +9,23 @@ function authMiddleware(req, res, next) {
     return res.status(401).json({ error: 'Token de autenticación requerido' });
   }
 
+  let payload;
   try {
-    const payload = verificarToken(token);
-    req.usuario = payload;
-    next();
+    payload = verificarToken(token);
   } catch (err) {
     return res.status(401).json({ error: 'Token inválido o expirado' });
+  }
+
+  // El token sigue siendo válido aunque desactiven al usuario: se confirma en la BD en cada petición.
+  try {
+    const usuario = await usuarioRepo.findById(payload.sub);
+    if (!usuario || !usuario.activo) {
+      return res.status(401).json({ error: 'Tu usuario fue desactivado. Inicia sesión con otra cuenta.' });
+    }
+    req.usuario = { ...payload, id_rol: usuario.id_rol, nombre_rol: usuario.nombre_rol };
+    next();
+  } catch (err) {
+    next(err);
   }
 }
 
