@@ -124,7 +124,20 @@ CREATE TABLE `recordatorios` (
   CONSTRAINT `chk_recordatorios_color` CHECK (`color` IN ('blue', 'green', 'yellow', 'red', 'purple'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Usuario administrador de ejemplo (correo: admin@interfajas.com).
+CREATE TABLE `recuperaciones_contrasena` (
+  `id_recuperacion` int NOT NULL AUTO_INCREMENT,
+  `id_usuario` int NOT NULL,
+  `token_hash` char(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `expira_en` datetime NOT NULL,
+  `usado_en` datetime DEFAULT NULL,
+  `creado_en` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id_recuperacion`),
+  UNIQUE KEY `uq_recuperaciones_token` (`token_hash`),
+  KEY `idx_recuperaciones_usuario` (`id_usuario`),
+  CONSTRAINT `fk_recuperaciones_usuarios` FOREIGN KEY (`id_usuario`) REFERENCES `usuarios` (`id_usuario`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Usuario administrador (correo real del negocio: interfajas@hotmail.com).
 -- Genera tu propio hash con bcrypt/bcryptjs antes de usarlo en producción.
 INSERT INTO `usuarios` (`nombre_completo`, `correo`, `contrasena`, `id_rol`, `activo`) VALUES
-  ('Administrador Principal', 'admin@interfajas.com', '$2b$10$6mjEiwMOispUjtG8Fv6SMO6uBF2uH0D07x1Gpk/XIOf.p.4VsWNNy', 1, 1);
+  ('Administrador Principal', 'interfajas@hotmail.com', '$2b$10$6mjEiwMOispUjtG8Fv6SMO6uBF2uH0D07x1Gpk/XIOf.p.4VsWNNy', 1, 1);

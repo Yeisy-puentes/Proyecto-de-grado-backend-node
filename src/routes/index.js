@@ -14,7 +14,7 @@ const recordatorioRoutes = require('./recordatorio.routes');
 
 const router = Router();
 
-// Público: solo el login. Todo lo demás requiere sesión (Bearer token).
+// Público: login y recuperación de contraseña. Todo lo demás requiere sesión (Bearer token).
 router.use('/auth', authRoutes);
 
 router.use(authMiddleware);

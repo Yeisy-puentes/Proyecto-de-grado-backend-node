@@ -19,7 +19,8 @@ src/
 sql/
 ├── schema.sql                        # esquema completo (para una base de datos nueva)
 ├── migracion_renombrar_entidades.sql # renombra persona/arreglo/estado/rol/usuario a los nombres actuales
-└── migracion_incremental.sql         # cambios a aplicar sobre una BD ya existente (con los nombres actuales)
+├── migracion_incremental.sql         # cambios a aplicar sobre una BD ya existente (con los nombres actuales)
+└── migracion_unificar_tipos_pago.sql # une "Tarjeta débito/crédito" -> Tarjeta y "Transferencia bancaria" -> Transferencia
 ```
 
 ## Requisitos

@@ -42,6 +42,38 @@ function construirHtmlArregloListo({ cliente, arreglo, saldoPendiente }) {
   `;
 }
 
+function construirHtmlRecuperacion({ nombre, enlace, minutos }) {
+  return `
+    <div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:0 auto;color:#1e293b;">
+      <h2 style="color:#1e3a8a;">${EMPRESA_NOMBRE}</h2>
+      <p>Hola <strong>${escaparHtml(nombre)}</strong>,</p>
+      <p>Recibimos una solicitud para restablecer la contraseña de tu cuenta.</p>
+      <p style="text-align:center;margin:28px 0;">
+        <a href="${enlace}" style="background:#1e3a8a;color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:8px;display:inline-block;font-weight:bold;">
+          Restablecer contraseña
+        </a>
+      </p>
+      <p style="font-size:13px;color:#475569;">El enlace vence en ${minutos} minutos y solo se puede usar una vez.</p>
+      <p style="font-size:13px;color:#475569;">Si no fuiste tú, ignora este correo: tu contraseña no cambiará.</p>
+      <p style="color:#64748b;font-size:12px;margin-top:24px;">${EMPRESA_NOMBRE} — Este es un correo automático, por favor no respondas a este mensaje.</p>
+    </div>
+  `;
+}
+
+function escaparHtml(texto) {
+  return String(texto ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
+/** Envía el enlace para restablecer la contraseña. Lanza el error si el envío falla. */
+async function enviarRecuperacionContrasena({ correo, nombre, enlace, minutos }) {
+  await transporter.sendMail({
+    from: process.env.MAIL_FROM,
+    to: correo,
+    subject: `${EMPRESA_NOMBRE} — Restablecer contraseña`,
+    html: construirHtmlRecuperacion({ nombre, enlace, minutos }),
+  });
+}
+
 async function enviarArregloListo({ cliente, arreglo, saldoPendiente }) {
   if (!cliente.correo) {
     return { enviado: false, motivo: 'El cliente no tiene correo registrado' };
@@ -61,4 +93,4 @@ async function enviarArregloListo({ cliente, arreglo, saldoPendiente }) {
   }
 }
 
-module.exports = { enviarArregloListo };
+module.exports = { enviarRecuperacionContrasena, enviarArregloListo };

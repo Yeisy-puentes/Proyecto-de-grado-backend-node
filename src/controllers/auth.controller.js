@@ -10,4 +10,15 @@ const me = asyncHandler(async (req, res) => {
   res.json(req.usuario);
 });
 
-module.exports = { login, me };
+const olvideContrasena = asyncHandler(async (req, res) => {
+  await service.solicitarRecuperacion(req.body.correo);
+  // Misma respuesta exista o no la cuenta.
+  res.json({ mensaje: 'Si el correo está registrado, te enviamos un enlace para restablecer la contraseña.' });
+});
+
+const restablecerContrasena = asyncHandler(async (req, res) => {
+  await service.restablecerContrasena(req.body.token, req.body.contrasena);
+  res.json({ mensaje: 'Tu contraseña se actualizó. Ya puedes iniciar sesión.' });
+});
+
+module.exports = { login, me, olvideContrasena, restablecerContrasena };
