@@ -11,16 +11,17 @@ async function findAll() {
   return rows;
 }
 
-async function findById(id) {
-  const [rows] = await pool.query(`${SELECT_BASE} WHERE u.id_usuario = ?`, [id]);
+async function findById(id, db = pool) {
+  const [rows] = await db.query(`${SELECT_BASE} WHERE u.id_usuario = ?`, [id]);
   return rows[0];
 }
 
 async function findByCorreoConPassword(correo) {
   const [rows] = await pool.query(
-    `SELECT u.*, r.nombre_rol
+    `SELECT u.*, r.nombre_rol, p.permisos
      FROM usuarios u
      JOIN roles r ON r.id_rol = u.id_rol
+     LEFT JOIN rol_permisos p ON p.id_rol = r.id_rol
      WHERE u.correo = ?`,
     [correo]
   );
@@ -36,13 +37,13 @@ async function create({ nombre_completo, correo, contrasena_hash, id_rol, activo
   return findById(result.insertId);
 }
 
-async function update(id, { nombre_completo, correo, id_rol, activo }) {
-  await pool.query(
+async function update(id, { nombre_completo, correo, id_rol, activo }, db = pool) {
+  await db.query(
     `UPDATE usuarios SET nombre_completo = ?, correo = ?, id_rol = ?, activo = ?
      WHERE id_usuario = ?`,
     [nombre_completo, correo, id_rol, activo, id]
   );
-  return findById(id);
+  return findById(id, db);
 }
 
 async function updatePassword(id, contrasena_hash) {
@@ -50,12 +51,12 @@ async function updatePassword(id, contrasena_hash) {
   return findById(id);
 }
 
-async function remove(id) {
-  const [result] = await pool.query('DELETE FROM usuarios WHERE id_usuario = ?', [id]);
+async function remove(id, db = pool) {
+  const [result] = await db.query('DELETE FROM usuarios WHERE id_usuario = ?', [id]);
   return result.affectedRows > 0;
 }
 
-async function countAdminsActivos(excludeId = null) {
+async function countAdminsActivos(excludeId = null, db = pool) {
   const params = ['Administrador'];
   let sql = `
     SELECT COUNT(*) AS total
@@ -67,11 +68,35 @@ async function countAdminsActivos(excludeId = null) {
     sql += ' AND u.id_usuario <> ?';
     params.push(excludeId);
   }
-  const [rows] = await pool.query(sql, params);
+  const [rows] = await db.query(sql, params);
   return rows[0].total;
 }
 
+async function findSessionById(id) {
+  const [rows] = await pool.query(`
+    SELECT u.id_usuario, u.nombre_completo, u.correo, u.id_rol, u.activo, r.nombre_rol, p.permisos
+    FROM usuarios u JOIN roles r ON r.id_rol = u.id_rol
+    LEFT JOIN rol_permisos p ON p.id_rol = r.id_rol
+    WHERE u.id_usuario = ?`, [id]);
+  return rows[0];
+}
+
+async function serializeAdminChange(action) {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    await conn.query("SELECT id_rol FROM roles WHERE nombre_rol = 'Administrador' FOR UPDATE");
+    const result = await action(conn);
+    await conn.commit();
+    return result;
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally { conn.release(); }
+}
+
 module.exports = {
+  findSessionById, serializeAdminChange,
   findAll,
   findById,
   findByCorreoConPassword,

@@ -2,10 +2,11 @@ const asyncHandler = require('../utils/asyncHandler');
 const service = require('../services/cliente.service');
 
 const getAll = asyncHandler(async (req, res) => {
-  if (req.query.buscar) {
-    return res.json(await service.search(req.query.buscar));
-  }
-  res.json(await service.getAll());
+  const rows = req.query.buscar ? await service.search(req.query.buscar) : await service.getAll();
+  if (req.usuario.nombre_rol === 'Administrador' || req.usuario.permisos.includes('clientes:ver')) return res.json(rows);
+  return res.json(rows.map(c => ({
+    id_cliente: c.id_cliente, nombre_completo: c.nombre_completo, cedula: c.cedula, telefono: c.telefono,
+  })));
 });
 
 const getById = asyncHandler(async (req, res) => {

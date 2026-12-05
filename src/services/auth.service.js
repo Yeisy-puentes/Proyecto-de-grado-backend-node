@@ -1,3 +1,4 @@
+const { efectivos } = require('./permisos');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const pool = require('../config/db');
@@ -54,7 +55,7 @@ async function login(correo, contrasena) {
 
   return {
     token: firmarToken(payload),
-    usuario: payload,
+    usuario: { ...payload, permisos: efectivos(usuario.nombre_rol, usuario.permisos) },
   };
 }
 

@@ -1,5 +1,5 @@
 const { Router } = require('express');
-const { authMiddleware } = require('../middlewares/auth.middleware');
+const { authMiddleware, moduleAccess } = require('../middlewares/auth.middleware');
 
 const authRoutes = require('./auth.routes');
 const clienteRoutes = require('./cliente.routes');
@@ -19,14 +19,14 @@ router.use('/auth', authRoutes);
 
 router.use(authMiddleware);
 
-router.use('/clientes', clienteRoutes);
-router.use('/arreglos', arregloRoutes);
-router.use('/pagos', pagosRoutes);
-router.use('/tipos-pago', tipoPagoRoutes);
-router.use('/estados', estadoRoutes);
+router.use('/clientes', moduleAccess(['clientes:ver', 'arreglos:ver'], ['clientes:gestionar']), clienteRoutes);
+router.use('/arreglos', moduleAccess(['arreglos:ver', 'dashboard:ver', 'agenda:ver', 'clientes:ver'], ['arreglos:gestionar']), arregloRoutes);
+router.use('/pagos', moduleAccess(['arreglos:ver', 'clientes:ver'], ['arreglos:gestionar']), pagosRoutes);
+router.use('/tipos-pago', moduleAccess(['arreglos:ver', 'clientes:ver', 'agenda:ver'], []), tipoPagoRoutes);
+router.use('/estados', moduleAccess(['arreglos:ver', 'clientes:ver', 'agenda:ver'], []), estadoRoutes);
 router.use('/roles', rolRoutes);
 router.use('/usuarios', usuarioRoutes);
-router.use('/reportes', reportesRoutes);
-router.use('/recordatorios', recordatorioRoutes);
+router.use('/reportes', moduleAccess(['informes:ver'], []), reportesRoutes);
+router.use('/recordatorios', moduleAccess(['agenda:ver'], ['agenda:gestionar']), recordatorioRoutes);
 
 module.exports = router;

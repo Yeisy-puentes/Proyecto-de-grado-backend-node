@@ -20,22 +20,26 @@ async function getAll() {
   return repo.findAll();
 }
 
-async function getById(id) {
-  const item = await repo.findById(id);
+async function getById(id, db) {
+  const item = await repo.findById(id, db);
   if (!item) throw notFoundError();
   return item;
 }
 
-async function validarRol(id_rol) {
-  const rol = await rolRepo.findById(id_rol);
-  if (!rol) throw badRequest('id_rol inválido');
+async function validarRol(id_rol, db) {
+  if (!Number.isSafeInteger(id_rol) || id_rol < 1) throw badRequest('Rol inválido');
+  const rol = await rolRepo.findById(id_rol, db);
+  if (!rol) throw badRequest('Rol inválido');
+  return rol;
 }
 
 async function create(data) {
   const requeridos = ['nombre_completo', 'correo', 'contrasena', 'id_rol'];
   const faltante = requeridos.find((campo) => !data[campo]);
   if (faltante) throw badRequest(`${faltante} es requerido`);
-  if (data.contrasena.length < 6) throw badRequest('La contraseña debe tener al menos 6 caracteres');
+  if (typeof data.contrasena !== 'string' || data.contrasena.length < 12 || Buffer.byteLength(data.contrasena, 'utf8') > 72) {
+    throw badRequest('La contraseña debe tener al menos 12 caracteres y no superar 72 bytes.');
+  }
 
   await validarRol(data.id_rol);
 
@@ -49,24 +53,30 @@ async function create(data) {
   });
 }
 
-async function update(id, data) {
-  const actual = await getById(id);
-
-  if (data.id_rol) await validarRol(data.id_rol);
-
-  const nuevoActivo = data.activo === undefined ? actual.activo : data.activo ? 1 : 0;
-  if (actual.activo === 1 && nuevoActivo === 0) {
-    const admins = await repo.countAdminsActivos(id);
-    if (actual.nombre_rol === 'Administrador' && admins === 0) {
-      throw badRequest('No puedes desactivar al único administrador activo');
+async function update(id, data, actorId) {
+  return repo.serializeAdminChange(async db => {
+    const actor = await getById(actorId, db);
+    if (!actor.activo || actor.nombre_rol !== 'Administrador') {
+      throw Object.assign(new Error('Solo un administrador activo puede gestionar cuentas.'), { status: 403 });
     }
-  }
-
-  return repo.update(id, {
-    nombre_completo: data.nombre_completo ?? actual.nombre_completo,
-    correo: data.correo ?? actual.correo,
-    id_rol: data.id_rol ?? actual.id_rol,
-    activo: nuevoActivo,
+    const actual = await getById(id, db);
+    const nextId = data.id_rol === undefined ? actual.id_rol : data.id_rol;
+    const role = await validarRol(nextId, db);
+    const activo = data.activo === undefined ? Number(actual.activo) : data.activo ? 1 : 0;
+    const pierdeAdmin = actual.nombre_rol === 'Administrador' && actual.activo &&
+      (!activo || role.nombre_rol !== 'Administrador');
+    if (pierdeAdmin && Number(id) === Number(actorId)) {
+      throw badRequest('No puedes desactivar tu propia cuenta ni quitarte el rol Administrador.');
+    }
+    if (pierdeAdmin && Number(await repo.countAdminsActivos(id, db)) === 0) {
+      throw badRequest('Debe quedar al menos un administrador activo.');
+    }
+    return repo.update(id, {
+      nombre_completo: data.nombre_completo ?? actual.nombre_completo,
+      correo: data.correo ?? actual.correo,
+      id_rol: nextId,
+      activo,
+    }, db);
   });
 }
 
@@ -79,13 +89,19 @@ async function cambiarPassword(id, nuevaContrasena) {
   return repo.updatePassword(id, contrasena_hash);
 }
 
-async function remove(id) {
-  const actual = await getById(id);
-  if (actual.nombre_rol === 'Administrador') {
-    const admins = await repo.countAdminsActivos(id);
-    if (admins === 0) throw badRequest('No puedes eliminar al único administrador activo');
-  }
-  return repo.remove(id);
+async function remove(id, actorId) {
+  return repo.serializeAdminChange(async db => {
+    const actor = await getById(actorId, db);
+    if (!actor.activo || actor.nombre_rol !== 'Administrador') {
+      throw Object.assign(new Error('Solo un administrador activo puede gestionar cuentas.'), { status: 403 });
+    }
+    if (Number(id) === Number(actorId)) throw badRequest('No puedes eliminar tu propia cuenta.');
+    const actual = await getById(id, db);
+    if (actual.activo && actual.nombre_rol === 'Administrador' && Number(await repo.countAdminsActivos(id, db)) === 0) {
+      throw badRequest('Debe quedar al menos un administrador activo.');
+    }
+    return repo.remove(id, db);
+  });
 }
 
 module.exports = { getAll, getById, create, update, cambiarPassword, remove };
