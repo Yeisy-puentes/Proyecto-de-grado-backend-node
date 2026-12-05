@@ -15,7 +15,7 @@ const create = asyncHandler(async (req, res) => {
 });
 
 const update = asyncHandler(async (req, res) => {
-  res.json(await service.update(req.params.id, req.body));
+  res.json(await service.update(req.params.id, req.body, req.usuario.sub));
 });
 
 const cambiarPassword = asyncHandler(async (req, res) => {
@@ -23,7 +23,7 @@ const cambiarPassword = asyncHandler(async (req, res) => {
 });
 
 const remove = asyncHandler(async (req, res) => {
-  await service.remove(req.params.id);
+  await service.remove(req.params.id, req.usuario.sub);
   res.status(204).send();
 });
 
