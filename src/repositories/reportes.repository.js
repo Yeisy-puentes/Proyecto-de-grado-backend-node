@@ -2,7 +2,7 @@ const pool = require('../config/db');
 
 const ARREGLO_EN_RANGO = `
   SELECT
-    a.id_arreglo, a.descripcion, a.fecha_ingreso, a.fecha_entrega, a.valor, a.id_cliente,
+    a.id_arreglo, CAST(COALESCE(a.numero_operativo,a.referencia_anterior,a.id_arreglo) AS CHAR) AS numero_visible, a.descripcion, a.fecha_ingreso, a.fecha_entrega, a.valor, a.id_cliente,
     p.nombre_completo, p.cedula, p.telefono, p.correo,
     e.nombre_estado,
     COALESCE(pg.pagado, 0) AS pagado,
@@ -20,7 +20,7 @@ const ARREGLO_EN_RANGO = `
 // no por la fecha en que entró el arreglo.
 const PAGO_EN_RANGO = `
   SELECT
-    pg.id_pago, pg.monto, pg.fecha_pago, pg.id_arreglo,
+    pg.id_pago, pg.monto, pg.fecha_pago, pg.id_arreglo, CAST(COALESCE(a.numero_operativo,a.referencia_anterior,a.id_arreglo) AS CHAR) AS numero_visible,
     COALESCE(tp.tipo_pago,'Sin método registrado') AS tipo_pago,
     a.descripcion, a.id_cliente,
     p.nombre_completo
@@ -119,7 +119,7 @@ async function getArreglosReporte(desde, hasta, agrupacion) {
   );
 
   const [listado] = await pool.query(
-    `SELECT id_arreglo, nombre_completo, descripcion, nombre_estado, fecha_ingreso, fecha_entrega
+    `SELECT id_arreglo, numero_visible, nombre_completo, descripcion, nombre_estado, fecha_ingreso, fecha_entrega
      FROM (${ARREGLO_EN_RANGO}) t
      ORDER BY fecha_ingreso DESC`,
     params

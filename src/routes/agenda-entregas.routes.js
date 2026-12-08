@@ -13,7 +13,7 @@ router.get('/',async(req,res,next)=>{
   res.set('Cache-Control','no-store');
   const {desde,hasta}=req.query;
   if(!day(desde)||!day(hasta)||hasta<desde||Date.parse(hasta)-Date.parse(desde)>41*86400000)return res.status(400).json({error:'Selecciona hasta 42 días válidos'});
-  const [arreglos]=await pool.execute(`SELECT a.id_arreglo,a.referencia_anterior numero_visible,a.id_cliente,c.nombre_completo,
+  const [arreglos]=await pool.execute(`SELECT a.id_arreglo,CAST(COALESCE(a.numero_operativo,a.referencia_anterior,a.id_arreglo) AS CHAR) numero_visible,a.id_cliente,c.nombre_completo,
    DATE_FORMAT(a.fecha_ingreso,'%Y-%m-%d') fecha_ingreso,a.hora_ingreso,
    DATE_FORMAT(a.fecha_entrega,'%Y-%m-%d') fecha_entrega,a.hora_entrega,
    a.descripcion,a.id_estado,e.nombre_estado,a.valor,a.referido_por,
@@ -25,7 +25,7 @@ router.get('/',async(req,res,next)=>{
    WHERE a.fecha_entrega BETWEEN ? AND ? AND e.nombre_estado<>'Dado de baja'
    GROUP BY a.id_arreglo ORDER BY a.fecha_entrega,a.hora_entrega,a.id_arreglo LIMIT 5001`,[desde,hasta]);
   const eventos=[];
-  const [pedidos]=await pool.execute(`SELECT CAST(p.id_pedido AS CHAR) pedidoId, CAST(COALESCE(p.origen_id,p.id_pedido) AS CHAR) id,
+  const [pedidos]=await pool.execute(`SELECT CAST(p.id_pedido AS CHAR) pedidoId, CAST(COALESCE(p.numero_operativo,p.origen_id,p.id_pedido) AS CHAR) id,
    p.id_cliente,c.nombre_completo,DATE_FORMAT(p.fecha_prevista,'%Y-%m-%d') fecha,
    TIME_FORMAT(p.hora_prevista,'%H:%i:%s') hora,p.modalidad,p.talla,p.estado_original estado,
    p.producto_original detalle,p.referido_por referidoPor,d.tipo documentoTipo,d.numero documentoNumero

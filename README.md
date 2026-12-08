@@ -111,3 +111,12 @@ Ver `.env.example`. Resumen:
 3. Entra como superadministrador a **Configuración → Correo**. Guarda un borrador y prueba la conexión. Guardar no enciende el transporte administrado y probar no envía un correo. Activar vuelve a verificar la conexión antes de habilitar únicamente los envíos que se disparen en adelante.
 4. Usa TLS directo (465) o STARTTLS obligatorio (587) según el proveedor. Una prueba positiva verifica conexión y autenticación, no aceptación del remitente ni entrega a la bandeja. Para cambiar el servidor, el modo, el puerto o el usuario hay que volver a ingresar la contraseña. Nunca se devuelve por el API.
 5. Antes de la primera configuración se mantienen los ajustes SMTP existentes del entorno (si estaban completos); si se guarda un borrador pasa a regir el panel y exige activación explícita. Desactivar desde el panel no vuelve a esos ajustes. No se encolan notificaciones históricas con esta migración.
+
+### Numeración de arreglos y pedidos
+
+Con un respaldo verificado y las escrituras pausadas, ejecuta `sql/migracion_numeros_operativos.sql`
+en la base de Interfajas antes de desplegar este backend. El script conserva los números históricos,
+numera los registros nuevos ya existentes por orden de creación e inicializa dos contadores
+independientes desde el mayor número disponible en cada serie. Se puede volver a ejecutar sin
+renumerar registros ni disminuir contadores. La numeración de facturas y remisiones no cambia.
+Mantén las escrituras pausadas hasta que el nuevo backend esté activo.

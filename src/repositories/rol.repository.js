@@ -24,10 +24,6 @@ async function save({ id, nombre, permisos }) {
       if (esSuper(row.nombre_rol)) {
         throw Object.assign(new Error('El rol Superadministrador es del sistema y no se puede modificar.'), { status: 400 });
       }
-      // Mantiene el perfil base para el valor sugerido de las nuevas cuentas.
-      if (row.nombre_rol === 'Empleado' && nombre !== 'Empleado') {
-        throw Object.assign(new Error('Puedes cambiar los permisos de Empleado, no su nombre.'), { status: 400 });
-      }
       if (row.nombre_rol === ADMIN_OPERATIVO_DB) {
         if (nombre !== ADMIN_OPERATIVO) throw bad('Puedes modificar los permisos de Administrador, no su nombre.');
       } else {

@@ -29,7 +29,7 @@ function construirHtmlArregloListo({ cliente, arreglo, saldoPendiente }) {
     <div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:0 auto;color:#1e293b;">
       <h2 style="color:#1e3a8a;">${EMPRESA_NOMBRE}</h2>
       <p>Hola <strong>${cliente.nombre_completo}</strong>,</p>
-      <p>Tu arreglo <strong>#${arreglo.id_arreglo}</strong> (${arreglo.descripcion || 'sin descripción'}) ya está <strong>listo para recoger</strong>.</p>
+      <p>Tu arreglo <strong>#${arreglo.numero_visible ?? arreglo.id_arreglo}</strong> (${arreglo.descripcion || 'sin descripción'}) ya está <strong>listo para recoger</strong>.</p>
       <table style="width:100%;border-collapse:collapse;margin:16px 0;font-size:14px;">
         <tr><td style="padding:4px 0;color:#64748b;">Fecha de ingreso</td><td style="text-align:right;">${formatFechaHora(arreglo.fecha_ingreso, arreglo.hora_ingreso)}</td></tr>
         ${arreglo.fecha_entrega ? `<tr><td style="padding:4px 0;color:#64748b;">Fecha de entrega</td><td style="text-align:right;">${formatFechaHora(arreglo.fecha_entrega, arreglo.hora_entrega)}</td></tr>` : ''}
@@ -81,7 +81,7 @@ async function enviarArregloListo({ cliente, arreglo, saldoPendiente }) {
   try {
     await send({
       to: cliente.correo,
-      subject: `${EMPRESA_NOMBRE} — Tu arreglo #${arreglo.id_arreglo} está listo para recoger`,
+      subject: `${EMPRESA_NOMBRE} — Tu arreglo #${arreglo.numero_visible ?? arreglo.id_arreglo} está listo para recoger`,
       html: construirHtmlArregloListo({ cliente, arreglo, saldoPendiente }),
     });
     return { enviado: true };

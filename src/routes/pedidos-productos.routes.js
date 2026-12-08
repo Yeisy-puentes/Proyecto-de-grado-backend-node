@@ -54,7 +54,7 @@ async function cargar(req,res,next){
   if(buscar?.trim()){
    const q=buscar.trim().replace(/^#(?=[0-9]+$)/,'');
    const term='%'+q.replace(/[=%_]/g,'=$&')+'%';
-   condiciones.push(`(c.nombre_completo LIKE ? ESCAPE '=' OR p.producto_original LIKE ? ESCAPE '=' OR p.referencia_original LIKE ? ESCAPE '=' OR c.cedula=? OR CAST(p.id_pedido AS CHAR)=? OR CAST(p.origen_id AS CHAR)=? OR EXISTS (SELECT 1 FROM venta_documentos v WHERE v.id_documento=p.id_documento AND v.id_cliente=p.id_cliente AND v.numero LIKE ? ESCAPE '='))`);
+   condiciones.push(`(c.nombre_completo LIKE ? ESCAPE '=' OR p.producto_original LIKE ? ESCAPE '=' OR p.referencia_original LIKE ? ESCAPE '=' OR c.cedula=? OR CAST(p.id_pedido AS CHAR)=? OR CAST(COALESCE(p.numero_operativo,p.origen_id,p.id_pedido) AS CHAR)=? OR EXISTS (SELECT 1 FROM venta_documentos v WHERE v.id_documento=p.id_documento AND v.id_cliente=p.id_cliente AND v.numero LIKE ? ESCAPE '='))`);
    params.push(term,term,term,q,q,q,term);
   }
   const where=sentencias=>sentencias.length?'WHERE '+sentencias.join(' AND '):'';
@@ -65,7 +65,7 @@ async function cargar(req,res,next){
   const page=paginado?Math.min(Number(pagina),Math.max(1,Math.ceil(total/pageSize))):1;
   if(estado){condiciones.push(estadoSQL+'=?');params.push(estado);}
   const detalle=!!(req.params.cliente&&pedido);
-  const [rows]=await pool.execute(`SELECT CAST(p.id_pedido AS CHAR) id,CAST(COALESCE(p.origen_id,p.id_pedido) AS CHAR) numero,p.id_cliente cliente_id,c.nombre_completo cliente,
+  const [rows]=await pool.execute(`SELECT CAST(p.id_pedido AS CHAR) id,CAST(COALESCE(p.numero_operativo,p.origen_id,p.id_pedido) AS CHAR) numero,p.id_cliente cliente_id,c.nombre_completo cliente,
    p.producto_original producto,p.referencia_original referencia,p.talla,p.cantidad,p.valor,p.descuento,p.bono,p.observaciones,p.referido_por,${estadoSQL} estado,
    DATE_FORMAT(p.fecha_prevista,'%Y-%m-%d') prevista,TIME_FORMAT(p.hora_prevista,'%H:%i') hora,DATE_FORMAT(p.fecha_entrega,'%Y-%m-%d') entrega,
    p.modalidad,CAST(p.id_medida AS CHAR) medida, DATE_FORMAT(m.fecha,'%Y-%m-%d') fecha_medida,p.saldo_verificable

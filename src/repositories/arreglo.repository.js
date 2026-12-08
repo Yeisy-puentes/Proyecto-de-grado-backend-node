@@ -1,9 +1,10 @@
 const pool = require('../config/db');
+const { siguienteNumeroTrabajo } = require('../utils/consecutivos-trabajo');
 
 const SELECT_BASE = `
   SELECT
     a.id_arreglo, a.descripcion, a.fecha_ingreso, a.hora_ingreso, a.fecha_entrega, a.hora_entrega, a.valor,
-    a.id_cliente, a.id_estado, a.id_usuario, a.referencia_anterior AS numero_visible, a.fecha_real_entrega,
+    a.id_cliente, a.id_estado, a.id_usuario, CAST(COALESCE(a.numero_operativo, a.referencia_anterior, a.id_arreglo) AS CHAR) AS numero_visible, a.fecha_real_entrega,
     IF(LOWER(a.estado_anterior)='archivado' AND e.nombre_estado='Entregado', 'Archivado', NULL) estado_visible,
     p.nombre_completo, p.cedula, p.correo, p.telefono,
     e.nombre_estado, e.orden AS estado_orden,
@@ -37,7 +38,7 @@ function buildFiltros({ id_estado, id_cliente, fecha_entrega, q, activos=false }
     params.push(fecha_entrega);
   }
   if (q) {
-    condiciones.push('(p.nombre_completo LIKE ? OR p.cedula LIKE ? OR a.descripcion LIKE ? OR a.id_arreglo LIKE ? OR a.referencia_anterior LIKE ?)');
+    condiciones.push('(p.nombre_completo LIKE ? OR p.cedula LIKE ? OR a.descripcion LIKE ? OR a.id_arreglo LIKE ? OR COALESCE(a.numero_operativo, a.referencia_anterior, a.id_arreglo) LIKE ?)');
     params.push(...Array(5).fill('%'+q+'%'));
   }
 
@@ -50,7 +51,7 @@ function buildFiltros({ id_estado, id_cliente, fecha_entrega, q, activos=false }
 async function findAll(filtros = {}) {
   const { where, params } = buildFiltros(filtros);
   const [rows] = await pool.query(
-    `${SELECT_BASE} ${where} ORDER BY a.fecha_ingreso DESC, COALESCE(a.referencia_anterior, a.id_arreglo) DESC, a.id_arreglo DESC`,
+    `${SELECT_BASE} ${where} ORDER BY a.fecha_ingreso DESC, COALESCE(a.numero_operativo, a.referencia_anterior, a.id_arreglo) DESC, a.id_arreglo DESC`,
     params
   );
   return rows;
@@ -62,17 +63,30 @@ async function findById(id) {
 }
 
 /** Inserta y devuelve el id. `conn` permite usarlo dentro de una transacción. */
-async function insert({ descripcion, fecha_ingreso, hora_ingreso, fecha_entrega, hora_entrega, valor, id_cliente, id_estado, id_usuario }, conn = pool) {
+async function insert({ descripcion, fecha_ingreso, hora_ingreso, fecha_entrega, hora_entrega, valor, id_cliente, id_estado, id_usuario }, conn) {
+  const numero = await siguienteNumeroTrabajo(conn, 'arreglo');
   const [result] = await conn.query(
-    `INSERT INTO arreglos (descripcion, fecha_ingreso, hora_ingreso, fecha_entrega, hora_entrega, valor, id_cliente, id_estado, id_usuario)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [descripcion, fecha_ingreso, hora_ingreso, fecha_entrega, hora_entrega, valor, id_cliente, id_estado, id_usuario]
+    `INSERT INTO arreglos (descripcion, fecha_ingreso, hora_ingreso, fecha_entrega, hora_entrega, valor, id_cliente, id_estado, id_usuario, numero_operativo)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [descripcion, fecha_ingreso, hora_ingreso, fecha_entrega, hora_entrega, valor, id_cliente, id_estado, id_usuario, numero]
   );
   return result.insertId;
 }
 
 async function create(data) {
-  return findById(await insert(data));
+  const conn = await pool.getConnection();
+  let id;
+  try {
+    await conn.beginTransaction();
+    id = await insert(data, conn);
+    await conn.commit();
+  } catch (e) {
+    await conn.rollback();
+    throw e;
+  } finally {
+    conn.release();
+  }
+  return findById(id);
 }
 
 async function update(id, { descripcion, fecha_ingreso, hora_ingreso, fecha_entrega, hora_entrega, valor, id_cliente, id_estado, id_usuario, nombre_estado }) {

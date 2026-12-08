@@ -102,7 +102,7 @@ function sheetIngresos(workbook, data) {
     titulo: `Pagos recibidos ${data.desde} a ${data.hasta}`,
     columnas: [
       { header: 'Fecha de pago', key: 'fecha_pago', width: 14, date: true },
-      { header: 'Referencia', key: 'id_arreglo', width: 12 },
+      { header: 'Referencia', key: 'numero_visible', width: 12 },
       { header: 'Cliente', key: 'nombre_completo', width: 24 },
       { header: 'Método', key: 'tipo_pago', width: 16 },
       { header: 'Monto', key: 'monto', width: 14, money: true },
@@ -163,7 +163,7 @@ function sheetArreglos(workbook, data) {
   agregarTabla(sheet, {
     titulo: 'Listado del período',
     columnas: [
-      { header: 'Referencia', key: 'id_arreglo', width: 12 },
+      { header: 'Referencia', key: 'numero_visible', width: 12 },
       { header: 'Cliente', key: 'nombre_completo', width: 24 },
       { header: 'Descripción', key: 'descripcion', width: 30 },
       { header: 'Estado', key: 'nombre_estado', width: 16 },

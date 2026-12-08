@@ -168,7 +168,7 @@ function generarIngresos(doc, data) {
     titulo: 'Pagos recibidos',
     columnas: [
       { header: 'Fecha', key: 'fecha_pago', width: 70, date: true },
-      { header: 'Ref.', key: 'id_arreglo', width: 50, ref: true },
+      { header: 'Ref.', key: 'numero_visible', width: 50, ref: true },
       { header: 'Cliente', key: 'nombre_completo', width: 180 },
       { header: 'Método', key: 'tipo_pago', width: 100 },
       { header: 'Monto', key: 'monto', width: 115.28, align: 'right', money: true },
@@ -224,7 +224,7 @@ function generarArreglos(doc, data) {
   dibujarTabla(doc, {
     titulo: 'Listado del período',
     columnas: [
-      { header: 'Ref.', key: 'id_arreglo', width: 42, ref: true },
+      { header: 'Ref.', key: 'numero_visible', width: 42, ref: true },
       { header: 'Cliente', key: 'nombre_completo', width: 115 },
       { header: 'Descripción', key: 'descripcion', width: 170 },
       { header: 'Estado', key: 'nombre_estado', width: 64 },

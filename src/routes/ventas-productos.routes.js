@@ -3,6 +3,8 @@ const {createHash}=require('node:crypto');
 const pool=require('../config/db');
 const {id,texto,talla,money,decimal,fecha,hoy,assert,trans}=require('../utils/ventas');
 const router=Router();
+const {SALDO_VENTAS_CLIENTE,resumirSaldoVentas}=require('../utils/saldo-ventas-cliente');
+const {siguienteNumeroTrabajo}=require('../utils/consecutivos-trabajo');
 const {tipoValido:tipo,bloquearTipo,asignarNumero}=require('../utils/series-documentos');
 const numero=x=>texto(x,64)?x.trim().toUpperCase():null;
 const importeMaximo=99999999999999n;
@@ -32,7 +34,7 @@ router.get('/clientes/:cliente',async(req,res,next)=>{
    (SELECT COUNT(*) FROM pedidos_producto p WHERE p.id_cliente=? AND (${enConfeccion})) totalConfecciones`,[c,c,c]);
   const [d]=await pool.execute("SELECT CAST(id_documento AS CHAR) id,tipo,numero,observaciones,resolucion,DATE_FORMAT(fecha,'%Y-%m-%d') fecha FROM venta_documentos WHERE id_cliente=?"+(desde?' AND id_documento<?':'')+" ORDER BY id_documento DESC LIMIT 21 OFFSET ?",desde?[c,desde,0]:[c,(pd-1)*20]);
   const documentos=d.slice(0,20), ids=documentos.map(x=>x.id);
-  const campos=`CAST(p.id_pedido AS CHAR) id,CAST(p.id_documento AS CHAR) documento,CAST(COALESCE(p.origen_id,p.id_pedido) AS CHAR) numero,
+  const campos=`CAST(p.id_pedido AS CHAR) id,CAST(p.id_documento AS CHAR) documento,CAST(COALESCE(p.numero_operativo,p.origen_id,p.id_pedido) AS CHAR) numero,
    p.producto_original producto,p.cantidad,p.talla,p.modalidad,p.estado_original estado,p.valor,p.precio_unitario,p.descuento,
    DATE_FORMAT(p.fecha_ingreso,'%Y-%m-%d') fecha, DATE_FORMAT(p.fecha_prevista,'%Y-%m-%d') prevista,
    TIME_FORMAT(p.hora_prevista,'%H:%i') hora,p.observaciones, CAST(p.id_medida AS CHAR) medida`;
@@ -41,7 +43,9 @@ router.get('/clientes/:cliente',async(req,res,next)=>{
  const [lineas]=ids.length?await pool.query('SELECT '+campos+', '+resumenPago+' FROM pedidos_producto p WHERE p.id_cliente=? AND p.id_documento IN (?) ORDER BY p.id_pedido',[c,ids]):[[]];
   const [confecciones]=await pool.execute('SELECT '+campos+', d.tipo documentoTipo,d.numero documentoNumero FROM pedidos_producto p LEFT JOIN venta_documentos d ON d.id_documento=p.id_documento AND d.id_cliente=p.id_cliente WHERE p.id_cliente=? AND ('+enConfeccion+') ORDER BY p.fecha_prevista IS NULL,p.fecha_prevista,p.hora_prevista,p.id_pedido LIMIT 20 OFFSET ?',[c,(pc-1)*20]);
   const [prev]=await pool.execute('SELECT '+campos+' FROM pedidos_producto p WHERE p.id_cliente=? AND p.id_documento IS NULL AND NOT ('+enConfeccion+')'+(anteriores?' AND p.id_pedido<?':'')+' ORDER BY p.id_pedido DESC LIMIT 21 OFFSET ?',anteriores?[c,anteriores,0]:[c,(pa-1)*20]);
-  res.json({confecciones,totalConfecciones:Number(totales.totalConfecciones),totalDocumentos:Number(totales.totalDocumentos),totalAnteriores:Number(totales.totalAnteriores),documentos:documentos.map(x=>({...x,lineas:lineas.filter(l=>l.documento===x.id)})),siguiente:d.length>20?documentos.at(-1).id:null,
+  const [saldosPedidos]=await pool.execute(SALDO_VENTAS_CLIENTE,[c,c]);
+  const saldoVentas=resumirSaldoVentas(saldosPedidos);
+  res.json({saldoVentas,confecciones,totalConfecciones:Number(totales.totalConfecciones),totalDocumentos:Number(totales.totalDocumentos),totalAnteriores:Number(totales.totalAnteriores),documentos:documentos.map(x=>({...x,lineas:lineas.filter(l=>l.documento===x.id)})),siguiente:d.length>20?documentos.at(-1).id:null,
    anteriores:prev.slice(0,20),siguienteAnterior:prev.length>20?prev[19].id:null});
  }catch(e){next(e);}
 });
@@ -108,10 +112,11 @@ router.post('/clientes/:cliente',(req,res,next)=>{
     assert(r.affectedRows,409,'No hay existencias suficientes para '+p.nombre+' · '+pres);
     await c.execute('INSERT INTO inventario_movimientos(id_producto,talla,delta,motivo) VALUES(?,?,?,?)',[l.producto,pres,-l.cantidad,(doc==='factura'?'Factura ':'Remisión ')+n]);
    }
+   const numeroPedido=await siguienteNumeroTrabajo(c,'pedido');
    const [pedido]=await c.execute(`INSERT INTO pedidos_producto
-    (id_cliente,id_producto,id_documento,referencia_original,producto_original,talla,cantidad,precio_unitario,valor,descuento,fecha_ingreso,fecha_prevista,hora_prevista,estado_original,modalidad,id_medida,observaciones)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'Pedido',?,?,?)`,
-    [cId,l.producto,d.insertId,p.referencia,p.nombre,pres,l.cantidad,p.precio,decimal(total),decimal(descuento),dia,medida?l.prevista:dia,medida?l.hora:null,l.modalidad,medida?l.medida:null,notaProducto(l)]);
+    (id_cliente,id_producto,id_documento,referencia_original,producto_original,talla,cantidad,precio_unitario,valor,descuento,fecha_ingreso,fecha_prevista,hora_prevista,estado_original,modalidad,id_medida,observaciones,numero_operativo)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'Pedido',?,?,?,?)`,
+    [cId,l.producto,d.insertId,p.referencia,p.nombre,pres,l.cantidad,p.precio,decimal(total),decimal(descuento),dia,medida?l.prevista:dia,medida?l.hora:null,l.modalidad,medida?l.medida:null,notaProducto(l),numeroPedido]);
    // Un abono de la venta se reparte por orden de los productos, sin superar el neto de cada uno.
    const disponible=total-descuento, asignado=porAplicar<disponible?porAplicar:disponible;
    if(asignado>0n){
