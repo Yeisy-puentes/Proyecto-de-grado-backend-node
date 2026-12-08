@@ -104,3 +104,10 @@ Ver `.env.example`. Resumen:
 - Administrador histórico conserva su clave y se muestra como **Superadministrador**. Solo ese rol puede acceder a Usuarios y Roles. El nuevo Administrador operativo se muestra como **Administrador** y recibe permisos explícitos por módulo. Asignar cuentas desde Usuarios después de verificar los permisos en Roles.
 - Pedidos, Productos y Facturas y remisiones tienen permisos separados para ver y gestionar. El correo usa la configuración del entorno; las copias de desarrollo con envío bloqueado no deben sustituir el transporte del servidor.
 - Pruebas de permisos: `node --test test/tipos-rol.test.cjs`.
+
+### Configuración centralizada de SMTP
+1. Aplica `sql/migracion_configuracion_smtp.sql` **solo** a la base de datos de Interfajas.
+2. Configura `INTERFAJAS_SMTP_KEY` (32 bytes en hexadecimal, por ejemplo generados por `openssl rand -hex 32`) y `INTERFAJAS_SMTP_HOSTS` (lista de servidores SMTP exactos y de confianza) en el entorno privado del servicio. Respalda la clave separada de la base y no la subas a Git. Si no se configura la lista, se admite el SMTP_HOST del entorno existente.
+3. Entra como superadministrador a **Configuración → Correo**. Guarda un borrador y prueba la conexión. Guardar no enciende el transporte administrado y probar no envía un correo. Activar vuelve a verificar la conexión antes de habilitar únicamente los envíos que se disparen en adelante.
+4. Usa TLS directo (465) o STARTTLS obligatorio (587) según el proveedor. Una prueba positiva verifica conexión y autenticación, no aceptación del remitente ni entrega a la bandeja. Para cambiar el servidor, el modo, el puerto o el usuario hay que volver a ingresar la contraseña. Nunca se devuelve por el API.
+5. Antes de la primera configuración se mantienen los ajustes SMTP existentes del entorno (si estaban completos); si se guarda un borrador pasa a regir el panel y exige activación explícita. Desactivar desde el panel no vuelve a esos ajustes. No se encolan notificaciones históricas con esta migración.

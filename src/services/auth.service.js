@@ -87,7 +87,7 @@ async function solicitarRecuperacion(correo) {
     });
   } catch (err) {
     // Se registra en el servidor; al usuario no se le dice para no revelar que la cuenta existe.
-    console.error('Error enviando correo de recuperación:', err.message);
+    console.error('Error enviando correo de recuperación:', err.status ?? err.code ?? 'SMTP');
   }
 }
 

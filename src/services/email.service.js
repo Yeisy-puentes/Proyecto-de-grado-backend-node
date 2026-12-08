@@ -1,4 +1,4 @@
-const transporter = require('../config/mailer');
+const { send } = require('./configuracion-smtp');
 const formatMoney = require('../utils/formatMoney');
 const { formatHora } = require('../utils/hora');
 
@@ -37,7 +37,7 @@ function construirHtmlArregloListo({ cliente, arreglo, saldoPendiente }) {
       </table>
       ${bloqueSaldo}
       <p style="margin-top:24px;">¡Gracias por confiar en nosotros!</p>
-      <p style="color:#64748b;font-size:12px;">${EMPRESA_NOMBRE} — Este es un correo automático, por favor no respondas a este mensaje.</p>
+      <p style="color:#64748b;font-size:12px;">${EMPRESA_NOMBRE} — Este es un correo automático.</p>
     </div>
   `;
 }
@@ -55,7 +55,7 @@ function construirHtmlRecuperacion({ nombre, enlace, minutos }) {
       </p>
       <p style="font-size:13px;color:#475569;">El enlace vence en ${minutos} minutos y solo se puede usar una vez.</p>
       <p style="font-size:13px;color:#475569;">Si no fuiste tú, ignora este correo: tu contraseña no cambiará.</p>
-      <p style="color:#64748b;font-size:12px;margin-top:24px;">${EMPRESA_NOMBRE} — Este es un correo automático, por favor no respondas a este mensaje.</p>
+      <p style="color:#64748b;font-size:12px;margin-top:24px;">${EMPRESA_NOMBRE} — Este es un correo automático.</p>
     </div>
   `;
 }
@@ -66,8 +66,7 @@ function escaparHtml(texto) {
 
 /** Envía el enlace para restablecer la contraseña. Lanza el error si el envío falla. */
 async function enviarRecuperacionContrasena({ correo, nombre, enlace, minutos }) {
-  await transporter.sendMail({
-    from: process.env.MAIL_FROM,
+  await send({
     to: correo,
     subject: `${EMPRESA_NOMBRE} — Restablecer contraseña`,
     html: construirHtmlRecuperacion({ nombre, enlace, minutos }),
@@ -80,15 +79,14 @@ async function enviarArregloListo({ cliente, arreglo, saldoPendiente }) {
   }
 
   try {
-    await transporter.sendMail({
-      from: process.env.MAIL_FROM,
+    await send({
       to: cliente.correo,
       subject: `${EMPRESA_NOMBRE} — Tu arreglo #${arreglo.id_arreglo} está listo para recoger`,
       html: construirHtmlArregloListo({ cliente, arreglo, saldoPendiente }),
     });
     return { enviado: true };
   } catch (err) {
-    console.error('Error enviando correo de arreglo listo:', err.message);
+    console.error('Error enviando correo de arreglo listo:', err.status ?? err.code ?? 'SMTP');
     return { enviado: false, motivo: 'Error al enviar el correo' };
   }
 }
