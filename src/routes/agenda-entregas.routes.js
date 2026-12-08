@@ -1,3 +1,4 @@
+const {estadoPedidoSQL}=require('../utils/estado-pedido');
 const {Router}=require('express');
 const pool=require('../config/db');
 const router=Router();
@@ -27,7 +28,7 @@ router.get('/',async(req,res,next)=>{
   const eventos=[];
   const [pedidos]=await pool.execute(`SELECT CAST(p.id_pedido AS CHAR) pedidoId, CAST(COALESCE(p.numero_operativo,p.origen_id,p.id_pedido) AS CHAR) id,
    p.id_cliente,c.nombre_completo,DATE_FORMAT(p.fecha_prevista,'%Y-%m-%d') fecha,
-   TIME_FORMAT(p.hora_prevista,'%H:%i:%s') hora,p.modalidad,p.talla,p.estado_original estado,
+   TIME_FORMAT(p.hora_prevista,'%H:%i:%s') hora,p.modalidad,p.talla,${estadoPedidoSQL} estado,
    p.producto_original detalle,p.referido_por referidoPor,d.tipo documentoTipo,d.numero documentoNumero
    FROM pedidos_producto p JOIN clientes c ON c.id_cliente=p.id_cliente
    LEFT JOIN venta_documentos d ON d.id_documento=p.id_documento AND d.id_cliente=p.id_cliente

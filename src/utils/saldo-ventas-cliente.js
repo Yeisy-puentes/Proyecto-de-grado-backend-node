@@ -1,3 +1,4 @@
+const {estadoPedidoSQL}=require('./estado-pedido');
 const { decimal, money } = require('./ventas');
 
 // Una fila por pedido: cada abono se resta una sola vez.
@@ -5,7 +6,7 @@ const SALDO_VENTAS_CLIENTE = `
  SELECT CAST(p.id_pedido AS CHAR) id,
         CAST(COALESCE(p.numero_operativo,p.origen_id,p.id_pedido) AS CHAR) numero,
         p.producto_original producto,
-        p.estado_original estado,
+        ${estadoPedidoSQL} estado,
         DATE_FORMAT(p.fecha_ingreso,'%Y-%m-%d') fecha,
         d.tipo documentoTipo,d.numero documentoNumero,
         CAST(CASE WHEN p.saldo_verificable=1 AND p.valor IS NOT NULL

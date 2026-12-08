@@ -1,3 +1,4 @@
+const {estadoPedidoSQL}=require('../utils/estado-pedido');
 const {Router}=require('express');
 const {createHash}=require('node:crypto');
 const pool=require('../config/db');
@@ -27,7 +28,7 @@ router.get('/clientes/:cliente',async(req,res,next)=>{
   const pc=pagina(req.query.paginaConfecciones);
   if(!pd||!pa||!pc||desde!==undefined&&!id(desde)||anteriores!==undefined&&!id(anteriores))return res.status(400).json({error:'Página inválida'});
   const enConfeccion=`((p.modalidad <=> 'a_medida') OR (p.modalidad IS NULL AND LOWER(TRIM(COALESCE(p.talla,''))) REGEXP '^(sobre|a) +medidas?$'))
-   AND LOWER(TRIM(COALESCE(p.estado_original,''))) IN ('pedido','pendiente','recibido','en proceso','en taller','confeccion','confección','listo','terminado','termidado')`;
+   AND (${estadoPedidoSQL}) IN ('Pendiente','En confección','Listo')`;
   const [[totales]]=await pool.execute(`SELECT
    (SELECT COUNT(*) FROM venta_documentos WHERE id_cliente=?) totalDocumentos,
    (SELECT COUNT(*) FROM pedidos_producto p WHERE p.id_cliente=? AND p.id_documento IS NULL AND NOT (${enConfeccion})) totalAnteriores,
@@ -35,7 +36,7 @@ router.get('/clientes/:cliente',async(req,res,next)=>{
   const [d]=await pool.execute("SELECT CAST(id_documento AS CHAR) id,tipo,numero,observaciones,resolucion,DATE_FORMAT(fecha,'%Y-%m-%d') fecha FROM venta_documentos WHERE id_cliente=?"+(desde?' AND id_documento<?':'')+" ORDER BY id_documento DESC LIMIT 21 OFFSET ?",desde?[c,desde,0]:[c,(pd-1)*20]);
   const documentos=d.slice(0,20), ids=documentos.map(x=>x.id);
   const campos=`CAST(p.id_pedido AS CHAR) id,CAST(p.id_documento AS CHAR) documento,CAST(COALESCE(p.numero_operativo,p.origen_id,p.id_pedido) AS CHAR) numero,
-   p.producto_original producto,p.cantidad,p.talla,p.modalidad,p.estado_original estado,p.valor,p.precio_unitario,p.descuento,
+   p.producto_original producto,p.cantidad,p.talla,p.modalidad,${estadoPedidoSQL} estado,p.valor,p.precio_unitario,p.descuento,
    DATE_FORMAT(p.fecha_ingreso,'%Y-%m-%d') fecha, DATE_FORMAT(p.fecha_prevista,'%Y-%m-%d') prevista,
    TIME_FORMAT(p.hora_prevista,'%H:%i') hora,p.observaciones, CAST(p.id_medida AS CHAR) medida`;
   const resumenPago=`p.saldo_verificable,
@@ -115,7 +116,7 @@ router.post('/clientes/:cliente',(req,res,next)=>{
    const numeroPedido=await siguienteNumeroTrabajo(c,'pedido');
    const [pedido]=await c.execute(`INSERT INTO pedidos_producto
     (id_cliente,id_producto,id_documento,referencia_original,producto_original,talla,cantidad,precio_unitario,valor,descuento,fecha_ingreso,fecha_prevista,hora_prevista,estado_original,modalidad,id_medida,observaciones,numero_operativo)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'Pedido',?,?,?,?)`,
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'Pendiente',?,?,?,?)`,
     [cId,l.producto,d.insertId,p.referencia,p.nombre,pres,l.cantidad,p.precio,decimal(total),decimal(descuento),dia,medida?l.prevista:dia,medida?l.hora:null,l.modalidad,medida?l.medida:null,notaProducto(l),numeroPedido]);
    // Un abono de la venta se reparte por orden de los productos, sin superar el neto de cada uno.
    const disponible=total-descuento, asignado=porAplicar<disponible?porAplicar:disponible;

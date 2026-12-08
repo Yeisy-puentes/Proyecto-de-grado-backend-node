@@ -91,4 +91,33 @@ async function enviarArregloListo({ cliente, arreglo, saldoPendiente }) {
   }
 }
 
-module.exports = { enviarRecuperacionContrasena, enviarArregloListo };
+async function enviarPedidoListo({ cliente, pedido, saldoPendiente }) {
+  const correo = cliente?.correo?.trim();
+  if (!correo || !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(correo)) {
+    return { enviado: false, motivo: 'El cliente no tiene un correo válido registrado.' };
+  }
+  const numero = String(pedido.numero);
+  const saldo = saldoPendiente === null ? '' : Number(saldoPendiente) > 0
+    ? `<p style="padding:12px;border:1px solid #fdba74;border-radius:8px;background:#fff7ed;">Saldo pendiente: <strong>${formatMoney(saldoPendiente)}</strong>.</p>`
+    : '<p>Tu pedido no tiene saldo pendiente.</p>';
+  try {
+    await send({
+      to: correo,
+      subject: `${EMPRESA_NOMBRE} — Tu pedido #${numero} está listo para recoger`,
+      html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#1e293b;">
+        <h2 style="color:#1e3a8a;">${escaparHtml(EMPRESA_NOMBRE)}</h2>
+        <p>Hola <strong>${escaparHtml(cliente.nombre_completo)}</strong>,</p>
+        <p>Tu pedido <strong>#${escaparHtml(numero)}</strong>${pedido.producto ? ' ('+escaparHtml(pedido.producto)+')' : ''} ya está <strong>listo para recoger</strong>.</p>
+        ${saldo}
+        <p>¡Gracias por confiar en nosotros!</p>
+        <p style="color:#64748b;font-size:12px;">Este es un correo automático.</p>
+      </div>`,
+    });
+    return { enviado: true };
+  } catch (err) {
+    console.error('No se confirmó el correo de pedido listo:', err.status ?? err.code ?? 'SMTP');
+    return { enviado: false, motivo: 'No se pudo confirmar el envío del correo.' };
+  }
+}
+
+module.exports = { enviarRecuperacionContrasena, enviarArregloListo, enviarPedidoListo };

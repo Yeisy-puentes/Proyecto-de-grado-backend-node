@@ -1,3 +1,4 @@
+const {estadoPedidoSQL}=require('../utils/estado-pedido');
 const { Router } = require('express');
 const pool = require('../config/db');
 const asyncHandler = require('../utils/asyncHandler');
@@ -18,13 +19,10 @@ const PEDIDOS = `
         CAST(COALESCE(p.numero_operativo,p.origen_id,p.id_pedido) AS CHAR) numero,
         p.id_cliente clienteId,c.nombre_completo cliente,p.producto_original detalle,
         DATE_FORMAT(p.fecha_prevista,'%Y-%m-%d') fecha,TIME_FORMAT(p.hora_prevista,'%H:%i') hora,
-        CASE LOWER(TRIM(p.estado_original))
-          WHEN 'pedido' THEN 'pendiente' WHEN 'recibido' THEN 'pendiente' WHEN 'pendiente' THEN 'pendiente'
-          WHEN 'listo' THEN 'listo' WHEN 'terminado' THEN 'listo' WHEN 'termidado' THEN 'listo'
-          WHEN 'arreglado' THEN 'listo' ELSE 'en_proceso' END estado
+        CASE (${estadoPedidoSQL})
+          WHEN 'Pendiente' THEN 'pendiente' WHEN 'Listo' THEN 'listo' ELSE 'en_proceso' END estado
  FROM pedidos_producto p JOIN clientes c USING(id_cliente)
- WHERE LOWER(TRIM(p.estado_original)) IN ('pedido','recibido','pendiente','listo','terminado','termidado',
-   'arreglado','en proceso','en taller','confeccion','confección')`;
+ WHERE (${estadoPedidoSQL}) IN ('Pendiente','En confección','Listo')`;
 
 router.get('/', asyncHandler(async (req, res) => {
   const u = req.usuario;
