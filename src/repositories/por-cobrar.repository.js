@@ -1,9 +1,11 @@
 const {estadoPedidoSQL}=require('../utils/estado-pedido');
 const pool = require('../config/db');
 
+// Los módulos pueden tener colaciones distintas en instalaciones existentes.
+const textoUnion = campo => 'CONVERT('+campo+' USING utf8mb4) COLLATE utf8mb4_unicode_ci';
 const PARTIDAS = `
  SELECT 'arreglo' tipo, a.id_arreglo id, COALESCE(a.numero_operativo,a.referencia_anterior,a.id_arreglo) numero,
-        a.id_cliente clienteId, c.nombre_completo cliente, a.descripcion detalle, e.nombre_estado estado,
+        a.id_cliente clienteId, c.nombre_completo cliente, ${textoUnion('a.descripcion')} detalle, ${textoUnion('e.nombre_estado')} estado,
         a.fecha_ingreso fecha, a.valor-COALESCE(p.pagado,0) saldo,
         CASE WHEN LOWER(TRIM(e.nombre_estado)) IN ('archivado','dado de baja')
           OR LOWER(TRIM(a.estado_anterior))='archivado'
@@ -14,7 +16,7 @@ const PARTIDAS = `
  WHERE a.saldo_verificable=1 AND COALESCE(p.pagado,0)>=0 AND a.valor>COALESCE(p.pagado,0)
  UNION ALL
  SELECT 'pedido',p.id_pedido,COALESCE(p.numero_operativo,p.origen_id,p.id_pedido),
-        p.id_cliente,c.nombre_completo,p.producto_original,${estadoPedidoSQL},p.fecha_ingreso,
+        p.id_cliente,c.nombre_completo,${textoUnion('p.producto_original')},${textoUnion(estadoPedidoSQL)},p.fecha_ingreso,
         p.valor-COALESCE(p.descuento,0)-COALESCE(pg.pagado,0),
         CASE WHEN LOWER(TRIM(p.estado_original)) IN ('archivado','dado de baja')
           OR (LOWER(TRIM(p.estado_original))='entregado' AND COALESCE(pg.pagado,0)=0)
