@@ -4,7 +4,7 @@ const { requireRole } = require('../middlewares/auth.middleware');
 
 const router = Router();
 
-router.use(requireRole('Administrador'));
+router.use(requireRole('Superadministrador'));
 
 router.get('/', controller.getAll);
 router.get('/:id', controller.getById);

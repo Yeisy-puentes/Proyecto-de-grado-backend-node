@@ -1,5 +1,6 @@
 const pool = require('../config/db');
 
+const { SUPERADMIN_DB } = require('../services/tipos-rol');
 const SELECT_BASE = `
   SELECT u.id_usuario, u.nombre_completo, u.correo, u.id_rol, u.activo, r.nombre_rol
   FROM usuarios u
@@ -57,7 +58,7 @@ async function remove(id, db = pool) {
 }
 
 async function countAdminsActivos(excludeId = null, db = pool) {
-  const params = ['Administrador'];
+  const params = [SUPERADMIN_DB];
   let sql = `
     SELECT COUNT(*) AS total
     FROM usuarios u
@@ -85,7 +86,7 @@ async function serializeAdminChange(action) {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
-    await conn.query("SELECT id_rol FROM roles WHERE nombre_rol = 'Administrador' FOR UPDATE");
+    await conn.query('SELECT id_rol FROM roles WHERE nombre_rol = ? FOR UPDATE', [SUPERADMIN_DB]);
     const result = await action(conn);
     await conn.commit();
     return result;

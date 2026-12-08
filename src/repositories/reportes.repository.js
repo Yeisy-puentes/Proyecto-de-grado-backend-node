@@ -6,7 +6,7 @@ const ARREGLO_EN_RANGO = `
     p.nombre_completo, p.cedula, p.telefono, p.correo,
     e.nombre_estado,
     COALESCE(pg.pagado, 0) AS pagado,
-    (a.valor - COALESCE(pg.pagado, 0)) AS pendiente
+    IF(a.saldo_verificable AND a.valor>=COALESCE(pg.pagado,0),a.valor - COALESCE(pg.pagado,0),NULL) AS pendiente
   FROM arreglos a
   JOIN clientes p ON p.id_cliente = a.id_cliente
   JOIN estados e ON e.id_estado = a.id_estado
@@ -21,11 +21,11 @@ const ARREGLO_EN_RANGO = `
 const PAGO_EN_RANGO = `
   SELECT
     pg.id_pago, pg.monto, pg.fecha_pago, pg.id_arreglo,
-    tp.tipo_pago,
+    COALESCE(tp.tipo_pago,'Sin método registrado') AS tipo_pago,
     a.descripcion, a.id_cliente,
     p.nombre_completo
   FROM pagos pg
-  JOIN tipo_pago tp ON tp.id_tipo_pago = pg.id_tipo_pago
+  LEFT JOIN tipo_pago tp ON tp.id_tipo_pago = pg.id_tipo_pago
   JOIN arreglos a ON a.id_arreglo = pg.id_arreglo
   JOIN clientes p ON p.id_cliente = a.id_cliente
   WHERE pg.fecha_pago BETWEEN ? AND ?
@@ -61,7 +61,7 @@ async function getResumenGeneral(desde, hasta, agrupacion) {
        COUNT(*) AS arreglos_periodo,
        COALESCE(SUM(valor), 0) AS valor_total,
        (SELECT COALESCE(SUM(monto), 0) FROM pagos WHERE fecha_pago BETWEEN ? AND ?) AS cobrado,
-       COALESCE(SUM(valor - pagado), 0) AS pendiente,
+       COALESCE(SUM(pendiente), 0) AS pendiente,
        COUNT(DISTINCT id_cliente) AS clientes_activos
      FROM (${ARREGLO_EN_RANGO}) t`,
     [...params, ...params]
@@ -159,4 +159,31 @@ async function getClientesReporte(desde, hasta) {
   return { topClientes, resumenPorCliente, todosClientes };
 }
 
-module.exports = { getResumenGeneral, getIngresos, getArreglosReporte, getClientesReporte };
+// Ventas según la fecha de registro del pedido. Caja según la fecha de cada pago.
+async function getProductosReporte(desde, hasta, agrupacion) {
+  const neto = 'CASE WHEN valor >= descuento AND descuento >= 0 THEN valor - descuento END';
+  const importes = `COUNT(*) AS partidas, COALESCE(SUM(cantidad), 0) AS unidades,
+    COALESCE(SUM(${neto}), 0) AS vendido, COUNT(*) - COUNT(${neto}) AS sin_importe`;
+  const filtro = 'fecha_ingreso BETWEEN ? AND ?';
+  const params = [desde, hasta];
+  const ventasPeriodo = expresionPeriodo('fecha_ingreso', agrupacion);
+  const pagosPeriodo = expresionPeriodo('fecha_pago', agrupacion);
+  const [totales, periodos, productos] = await Promise.all([
+    pool.execute(`SELECT ${importes},
+      (SELECT COALESCE(SUM(monto),0) FROM pagos_pedido_producto WHERE fecha_pago BETWEEN ? AND ?) AS cobrado
+      FROM pedidos_producto WHERE ${filtro}`, [...params, ...params]),
+    pool.execute(`SELECT periodo, SUM(partidas) partidas, SUM(unidades) unidades,
+      SUM(vendido) vendido, SUM(cobrado) cobrado, SUM(sin_importe) sin_importe FROM (
+        SELECT ${ventasPeriodo} periodo, ${importes}, 0 cobrado FROM pedidos_producto WHERE ${filtro} GROUP BY periodo
+        UNION ALL
+        SELECT ${pagosPeriodo} periodo, 0 partidas, 0 unidades, 0 vendido, 0 sin_importe, SUM(monto) cobrado
+        FROM pagos_pedido_producto WHERE fecha_pago BETWEEN ? AND ? GROUP BY periodo
+      ) movimientos GROUP BY periodo ORDER BY periodo DESC`, [...params, ...params]),
+    pool.execute(`SELECT COALESCE(NULLIF(TRIM(producto_original), ''), 'Producto sin nombre') producto,
+      ${importes} FROM pedidos_producto WHERE ${filtro}
+      GROUP BY producto ORDER BY unidades DESC, producto`, params),
+  ]);
+  return { totales: totales[0][0], periodos: periodos[0], productos: productos[0] };
+}
+
+module.exports = { getResumenGeneral, getIngresos, getArreglosReporte, getClientesReporte, getProductosReporte };

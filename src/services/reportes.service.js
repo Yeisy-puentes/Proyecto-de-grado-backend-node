@@ -1,6 +1,6 @@
 const repo = require('../repositories/reportes.repository');
 
-const TIPOS_VALIDOS = ['resumen', 'ingresos', 'arreglos', 'clientes'];
+const TIPOS_VALIDOS = ['resumen', 'ingresos', 'arreglos', 'clientes', 'productos'];
 const AGRUPACIONES_VALIDAS = ['dia', 'semana', 'mes'];
 
 function hoyISO() {
@@ -41,14 +41,29 @@ async function getClientes(rango) {
   return { desde, hasta, ...(await repo.getClientesReporte(desde, hasta)) };
 }
 
+async function getProductos(rango) {
+  const { desde, hasta, agrupacion } = resolverRango(rango);
+  const fechaValida = s => {
+    if (typeof s !== 'string' || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(s)) return false;
+    const d = new Date(s + 'T00:00:00Z');
+    return Number.isFinite(+d) && d.toISOString().slice(0,10) === s;
+  };
+  if (!fechaValida(desde) || !fechaValida(hasta) || desde > hasta) {
+    const error = new Error('Selecciona un rango de fechas válido');
+    error.status = 400;
+    throw error;
+  }
+  return { desde, hasta, agrupacion, ...(await repo.getProductosReporte(desde, hasta, agrupacion)) };
+}
+
 async function getDatosPorTipo(tipo, rango) {
   if (!TIPOS_VALIDOS.includes(tipo)) {
     const err = new Error(`tipo inválido, debe ser uno de: ${TIPOS_VALIDOS.join(', ')}`);
     err.status = 400;
     throw err;
   }
-  const obtenedores = { resumen: getResumen, ingresos: getIngresos, arreglos: getArreglos, clientes: getClientes };
+  const obtenedores = { resumen: getResumen, ingresos: getIngresos, arreglos: getArreglos, clientes: getClientes, productos: getProductos };
   return obtenedores[tipo](rango);
 }
 
-module.exports = { getResumen, getIngresos, getArreglos, getClientes, getDatosPorTipo, TIPOS_VALIDOS };
+module.exports = { getResumen, getIngresos, getArreglos, getClientes, getProductos, getDatosPorTipo, TIPOS_VALIDOS };

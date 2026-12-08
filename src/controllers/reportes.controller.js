@@ -23,6 +23,10 @@ const getClientes = asyncHandler(async (req, res) => {
   res.json(await service.getClientes(rangoDesdeQuery(req)));
 });
 
+const getProductos = asyncHandler(async (req, res) => {
+  res.json(await service.getProductos(rangoDesdeQuery(req)));
+});
+
 const exportarExcel = asyncHandler(async (req, res) => {
   const tipo = req.query.tipo || 'resumen';
   const data = await service.getDatosPorTipo(tipo, rangoDesdeQuery(req));
@@ -42,4 +46,4 @@ const exportarPdf = asyncHandler(async (req, res) => {
   pdfService.streamPdf(tipo, data, res);
 });
 
-module.exports = { getResumen, getIngresos, getArreglos, getClientes, exportarExcel, exportarPdf };
+module.exports = { getResumen, getIngresos, getArreglos, getClientes, getProductos, exportarExcel, exportarPdf };

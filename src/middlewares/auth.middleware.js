@@ -1,4 +1,5 @@
 const { verificarToken } = require('../utils/jwt');
+const { nombrePublico, SUPERADMIN } = require('../services/tipos-rol');
 const { efectivos } = require('../services/permisos');
 const usuarioRepo = require('../repositories/usuario.repository');
 
@@ -24,7 +25,7 @@ async function authMiddleware(req, res, next) {
       return res.status(401).json({ error: 'Tu usuario fue desactivado. Inicia sesión con otra cuenta.' });
     }
     req.usuario = { sub: usuario.id_usuario, nombre_completo: usuario.nombre_completo, correo: usuario.correo,
-      id_rol: usuario.id_rol, nombre_rol: usuario.nombre_rol, permisos: efectivos(usuario.nombre_rol, usuario.permisos) };
+      id_rol: usuario.id_rol, nombre_rol: nombrePublico(usuario.nombre_rol), permisos: efectivos(usuario.nombre_rol, usuario.permisos) };
     next();
   } catch (err) {
     next(err);
@@ -42,7 +43,7 @@ function requireRole(...rolesPermitidos) {
 
 function requirePermission(...permisos) {
   return (req, res, next) => {
-    if (req.usuario && (req.usuario.nombre_rol === 'Administrador' ||
+    if (req.usuario && (req.usuario.nombre_rol === SUPERADMIN ||
         permisos.some(p => req.usuario.permisos.includes(p)))) return next();
     return res.status(403).json({ error: 'Tu rol no tiene acceso a esta acción.' });
   };

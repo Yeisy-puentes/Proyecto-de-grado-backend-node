@@ -1,12 +1,15 @@
 const pool = require('../config/db');
 
+const CAMPOS = 'id_cliente, nombre_completo, cedula, correo, telefono, direccion, ' +
+  'CAST(UNIX_TIMESTAMP(modificado_en) * 1000000 AS UNSIGNED) AS modificacion_us';
+
 async function findAll() {
-  const [rows] = await pool.query('SELECT * FROM clientes ORDER BY id_cliente');
+  const [rows] = await pool.query(`SELECT ${CAMPOS} FROM clientes ORDER BY modificado_en DESC, id_cliente DESC`);
   return rows;
 }
 
 async function findById(id) {
-  const [rows] = await pool.query('SELECT * FROM clientes WHERE id_cliente = ?', [id]);
+  const [rows] = await pool.query(`SELECT ${CAMPOS} FROM clientes WHERE id_cliente = ?`, [id]);
   return rows[0];
 }
 
@@ -23,8 +26,8 @@ async function findByCedulaOTelefono(texto) {
 
 async function create({ nombre_completo, cedula, correo, telefono, direccion }) {
   const [result] = await pool.query(
-    `INSERT INTO clientes (nombre_completo, cedula, correo, telefono, direccion)
-     VALUES (?, ?, ?, ?, ?)`,
+    `INSERT INTO clientes (nombre_completo, cedula, correo, telefono, direccion, modificado_en)
+     VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP(6))`,
     [nombre_completo, cedula, correo, telefono, direccion]
   );
   return findById(result.insertId);

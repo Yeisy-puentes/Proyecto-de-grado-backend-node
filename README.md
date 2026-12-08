@@ -96,3 +96,11 @@ Ver `.env.example`. Resumen:
 - `DB_*`: conexión MySQL.
 - `JWT_SECRET`, `JWT_EXPIRES_IN`: firma y expiración de los tokens de sesión.
 - `SMTP_*`, `MAIL_FROM`, `EMPRESA_NOMBRE`: envío de correos (por defecto configurado para Gmail con contraseña de aplicación).
+
+## Actualización operativa (8 de diciembre de 2026)
+
+- Los arreglos, pedidos, ventas, pagos y medidas operan sobre un esquema único de Interfajas. Los scripts incluidos migran estructura; no incluyen datos de clientes.
+- Para una base MariaDB de Interfajas ya inicializada, con las migraciones previas del repositorio y un respaldo verificado, aplicar en este orden las migraciones aditivas de `sql/`: estructura operativa → pagos e historial → pedidos flujo → productos nuevos → catálogo ventas → consecutivos ventas → series documentos → series vigencia abierta → última edición clientes → bajas trabajo → administrador operativo. Revisar en una copia antes de aplicar a otro ambiente; no ejecutar `schema.sql` sobre producción.
+- Administrador histórico conserva su clave y se muestra como **Superadministrador**. Solo ese rol puede acceder a Usuarios y Roles. El nuevo Administrador operativo se muestra como **Administrador** y recibe permisos explícitos por módulo. Asignar cuentas desde Usuarios después de verificar los permisos en Roles.
+- Pedidos, Productos y Facturas y remisiones tienen permisos separados para ver y gestionar. El correo usa la configuración del entorno; las copias de desarrollo con envío bloqueado no deben sustituir el transporte del servidor.
+- Pruebas de permisos: `node --test test/tipos-rol.test.cjs`.

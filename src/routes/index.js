@@ -18,6 +18,13 @@ const router = Router();
 router.use('/auth', authRoutes);
 
 router.use(authMiddleware);
+router.use('/series-documentos', require('./series-documentos.routes'));
+router.use('/catalogo-productos', require('./catalogo-productos.routes'));
+router.use('/ventas-productos', moduleAccess(['pedidos:ver'], ['pedidos:gestionar']), require('./ventas-productos.routes'));
+router.use('/pedidos-productos', moduleAccess(['pedidos:ver'], ['pedidos:gestionar']), require('./pedidos-productos.routes'));
+router.use('/bajas-trabajo', require('./bajas-trabajo.routes'));
+router.use('/agenda-entregas', moduleAccess(['agenda:ver'], []), require('./agenda-entregas.routes'));
+router.use('/medidas-clientes', moduleAccess(['clientes:ver'], ['clientes:gestionar']), require('./medidas.routes'));
 
 router.use('/clientes', moduleAccess(['clientes:ver', 'arreglos:ver'], ['clientes:gestionar']), clienteRoutes);
 router.use('/arreglos', moduleAccess(['arreglos:ver', 'dashboard:ver', 'agenda:ver', 'clientes:ver'], ['arreglos:gestionar']), arregloRoutes);

@@ -281,7 +281,23 @@ function piesDePagina(doc) {
   doc.fillColor('#000000');
 }
 
-const CONSTRUCTORES = { resumen: generarResumen, ingresos: generarIngresos, arreglos: generarArreglos, clientes: generarClientes };
+function generarProductos(doc, data) {
+  encabezado(doc, `Ventas de productos — ${rango(data)}`);
+  const metricas = [
+    { header: 'Unidades', key: 'unidades', width: 64, align: 'right' },
+    { header: 'Venta neta', key: 'vendido', width: 100, align: 'right', money: true },
+    { header: 'Por conciliar', key: 'sin_importe', width: 74, align: 'right' },
+  ];
+  const cobrado = { header: 'Cobrado', key: 'cobrado', width: 100, align: 'right', money: true };
+  const w = ANCHO_UTIL - 338;
+  dibujarTabla(doc, { titulo: 'Totales', columnas: [{ header: 'Partidas', key: 'partidas', width: w }, ...metricas, cobrado], filas: [data.totales] });
+  dibujarTabla(doc, { titulo: 'Ventas por fecha de registro y cobros por fecha de pago',
+    columnas: [{ header: 'Período', key: 'periodo', width: w, periodo: data.agrupacion }, ...metricas, cobrado], filas: data.periodos });
+  dibujarTabla(doc, { titulo: 'Detalle por producto',
+    columnas: [{ header: 'Producto', key: 'producto', width: ANCHO_UTIL - 238 }, ...metricas], filas: data.productos });
+}
+
+const CONSTRUCTORES = { resumen: generarResumen, ingresos: generarIngresos, arreglos: generarArreglos, clientes: generarClientes, productos: generarProductos };
 
 function streamPdf(tipo, data, res) {
   const doc = new PDFDocument({ margin: MARGEN, size: 'A4', bufferPages: true });

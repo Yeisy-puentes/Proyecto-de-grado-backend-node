@@ -36,7 +36,17 @@ function agregarTabla(sheet, { titulo, columnas, filas }) {
   estilarEncabezado(headerRow);
 
   filas.forEach((fila) => {
-    const row = sheet.addRow(columnas.map((c) => (c.date ? aFechaExcel(fila[c.key]) : fila[c.key])));
+    const row = sheet.addRow(columnas.map((c) => {
+      const valor = fila[c.key];
+      if (c.date) return aFechaExcel(valor);
+      // MySQL serializes DECIMAL as text. Keep known amounts numeric in Excel,
+      // and leave an unknown amount blank rather than converting it to zero.
+      if (c.money && valor != null && String(valor).trim() !== '') {
+        const monto = Number(valor);
+        if (Number.isFinite(monto)) return monto;
+      }
+      return valor;
+    }));
     columnas.forEach((c, idx) => {
       if (c.money) row.getCell(idx + 1).numFmt = MONEY_FORMAT;
       if (c.date) row.getCell(idx + 1).numFmt = DATE_FORMAT;
@@ -190,7 +200,25 @@ function sheetClientes(workbook, data) {
   });
 }
 
-const CONSTRUCTORES = { resumen: sheetResumen, ingresos: sheetIngresos, arreglos: sheetArreglos, clientes: sheetClientes };
+function sheetProductos(workbook, data) {
+  const sheet = workbook.addWorksheet('Ventas de productos');
+  const metricas = [
+    { header: 'Partidas', key: 'partidas' },
+    { header: 'Unidades registradas', key: 'unidades', width: 22 },
+    { header: 'Venta neta registrada', key: 'vendido', money: true, width: 23 },
+    { header: 'Partidas por conciliar', key: 'sin_importe', width: 23 },
+  ];
+  const cobrado = { header: 'Cobrado', key: 'cobrado', money: true, width: 18 };
+  const normalizar = filas => filas.map(f => ({...f, partidas: Number(f.partidas), unidades: Number(f.unidades), sin_importe: Number(f.sin_importe)}));
+  agregarTabla(sheet, { titulo: `Totales del ${data.desde} al ${data.hasta}`, columnas: [...metricas,cobrado], filas: normalizar([data.totales]) });
+  agregarTabla(sheet, { titulo: 'Ventas por fecha de registro y cobros por fecha de pago',
+    columnas: [{ header: 'Período', key: 'periodo', width: 25 }, ...metricas, cobrado],
+    filas: normalizar(conEtiqueta(data.periodos, data.agrupacion)) });
+  agregarTabla(sheet, { titulo: 'Detalle por producto',
+    columnas: [{ header: 'Producto', key: 'producto', width: 45 }, ...metricas], filas: normalizar(data.productos) });
+}
+
+const CONSTRUCTORES = { resumen: sheetResumen, ingresos: sheetIngresos, arreglos: sheetArreglos, clientes: sheetClientes, productos: sheetProductos };
 
 async function generarBuffer(tipo, data) {
   const workbook = new ExcelJS.Workbook();
