@@ -2,9 +2,9 @@ const pool = require('../config/db');
 
 async function findAll() {
   const [rows] = await pool.query(
-    `SELECT pg.*, tp.tipo_pago
+    `SELECT pg.*, COALESCE(tp.tipo_pago,'Sin método registrado') AS tipo_pago
      FROM pagos pg
-     JOIN tipo_pago tp ON tp.id_tipo_pago = pg.id_tipo_pago
+     LEFT JOIN tipo_pago tp ON tp.id_tipo_pago = pg.id_tipo_pago
      ORDER BY pg.id_pago`
   );
   return rows;
@@ -12,9 +12,9 @@ async function findAll() {
 
 async function findById(id) {
   const [rows] = await pool.query(
-    `SELECT pg.*, tp.tipo_pago
+    `SELECT pg.*, COALESCE(tp.tipo_pago,'Sin método registrado') AS tipo_pago
      FROM pagos pg
-     JOIN tipo_pago tp ON tp.id_tipo_pago = pg.id_tipo_pago
+     LEFT JOIN tipo_pago tp ON tp.id_tipo_pago = pg.id_tipo_pago
      WHERE pg.id_pago = ?`,
     [id]
   );
@@ -23,9 +23,9 @@ async function findById(id) {
 
 async function findByArreglo(idArreglo) {
   const [rows] = await pool.query(
-    `SELECT pg.*, tp.tipo_pago
+    `SELECT pg.*, COALESCE(tp.tipo_pago,'Sin método registrado') AS tipo_pago
      FROM pagos pg
-     JOIN tipo_pago tp ON tp.id_tipo_pago = pg.id_tipo_pago
+     LEFT JOIN tipo_pago tp ON tp.id_tipo_pago = pg.id_tipo_pago
      WHERE pg.id_arreglo = ?
      ORDER BY pg.fecha_pago`,
     [idArreglo]

@@ -1,6 +1,6 @@
 const repo = require('../repositories/reportes.repository');
 
-const TIPOS_VALIDOS = ['resumen', 'ingresos', 'arreglos', 'clientes'];
+const TIPOS_VALIDOS = ['resumen', 'ingresos', 'arreglos', 'clientes', 'productos'];
 const AGRUPACIONES_VALIDAS = ['dia', 'semana', 'mes'];
 
 function hoyISO() {
@@ -26,19 +26,34 @@ async function getResumen(rango) {
   return { desde, hasta, agrupacion, ...(await repo.getResumenGeneral(desde, hasta, agrupacion)) };
 }
 
-async function getIngresos(rango) {
+async function getIngresos(rango, detalle) {
   const { desde, hasta, agrupacion } = resolverRango(rango);
-  return { desde, hasta, agrupacion, ...(await repo.getIngresos(desde, hasta, agrupacion)) };
+  return { desde, hasta, agrupacion, ...(await repo.getIngresos(desde, hasta, agrupacion, detalle)) };
 }
 
-async function getArreglos(rango) {
+async function getArreglos(rango, detalle) {
   const { desde, hasta, agrupacion } = resolverRango(rango);
-  return { desde, hasta, agrupacion, ...(await repo.getArreglosReporte(desde, hasta, agrupacion)) };
+  return { desde, hasta, agrupacion, ...(await repo.getArreglosReporte(desde, hasta, agrupacion, detalle)) };
 }
 
-async function getClientes(rango) {
+async function getClientes(rango, detalle, incluirDirectorio = false) {
   const { desde, hasta } = resolverRango(rango);
-  return { desde, hasta, ...(await repo.getClientesReporte(desde, hasta)) };
+  return { desde, hasta, ...(await repo.getClientesReporte(desde, hasta, detalle, incluirDirectorio)) };
+}
+
+async function getProductos(rango) {
+  const { desde, hasta, agrupacion } = resolverRango(rango);
+  const fechaValida = s => {
+    if (typeof s !== 'string' || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(s)) return false;
+    const d = new Date(s + 'T00:00:00Z');
+    return Number.isFinite(+d) && d.toISOString().slice(0,10) === s;
+  };
+  if (!fechaValida(desde) || !fechaValida(hasta) || desde > hasta) {
+    const error = new Error('Selecciona un rango de fechas válido');
+    error.status = 400;
+    throw error;
+  }
+  return { desde, hasta, agrupacion, ...(await repo.getProductosReporte(desde, hasta, agrupacion)) };
 }
 
 async function getDatosPorTipo(tipo, rango) {
@@ -47,8 +62,10 @@ async function getDatosPorTipo(tipo, rango) {
     err.status = 400;
     throw err;
   }
-  const obtenedores = { resumen: getResumen, ingresos: getIngresos, arreglos: getArreglos, clientes: getClientes };
+  // El directorio completo se conserva solo en las exportaciones de Clientes.
+  const obtenedores = { resumen: getResumen, ingresos: getIngresos, arreglos: getArreglos,
+    clientes: rango => getClientes(rango, undefined, true), productos: getProductos };
   return obtenedores[tipo](rango);
 }
 
-module.exports = { getResumen, getIngresos, getArreglos, getClientes, getDatosPorTipo, TIPOS_VALIDOS };
+module.exports = { getResumen, getIngresos, getArreglos, getClientes, getProductos, getDatosPorTipo, TIPOS_VALIDOS };

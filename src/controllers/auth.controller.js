@@ -1,5 +1,6 @@
 const asyncHandler = require('../utils/asyncHandler');
 const service = require('../services/auth.service');
+const preferencias = require('../repositories/preferencias-paginacion.repository');
 
 const login = asyncHandler(async (req, res) => {
   const { correo, contrasena } = req.body;
@@ -7,7 +8,13 @@ const login = asyncHandler(async (req, res) => {
 });
 
 const me = asyncHandler(async (req, res) => {
-  res.json(req.usuario);
+  let paginacion={};
+  try { paginacion=await preferencias.porUsuario(req.usuario.sub); }
+  catch(error) {
+    // Un despliegue previo a la migración no impide iniciar sesión ni usar la app.
+    if(error.code!=='ER_NO_SUCH_TABLE')throw error;
+  }
+  res.set('Cache-Control','no-store').json({...req.usuario,preferenciasPaginacion:paginacion});
 });
 
 const olvideContrasena = asyncHandler(async (req, res) => {

@@ -1,9 +1,17 @@
 const asyncHandler = require('../utils/asyncHandler');
 const service = require('../services/cliente.service');
+const repo = require('../repositories/cliente.repository');
+const {paginado,leerPagina,buscar} = require('../utils/paginacion');
 
 const getAll = asyncHandler(async (req, res) => {
+  if(paginado(req.query)){
+    const completo=req.usuario.nombre_rol==='Superadministrador'||req.usuario.permisos.includes('clientes:ver');
+    const r=await repo.consultarPagina(leerPagina(req.query),buscar(req.query.buscar),completo);
+    if(!completo)r.items=r.items.map(({id_cliente,nombre_completo,cedula,telefono})=>({id_cliente,nombre_completo,cedula,telefono}));
+    return res.set('Cache-Control','no-store').json(r);
+  }
   const rows = req.query.buscar ? await service.search(req.query.buscar) : await service.getAll();
-  if (req.usuario.nombre_rol === 'Administrador' || req.usuario.permisos.includes('clientes:ver')) return res.json(rows);
+  if (req.usuario.nombre_rol === 'Superadministrador' || req.usuario.permisos.includes('clientes:ver')) return res.json(rows);
   return res.json(rows.map(c => ({
     id_cliente: c.id_cliente, nombre_completo: c.nombre_completo, cedula: c.cedula, telefono: c.telefono,
   })));

@@ -1,3 +1,4 @@
+const { nombrePublico } = require('./tipos-rol');
 const { efectivos } = require('./permisos');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
@@ -50,7 +51,7 @@ async function login(correo, contrasena) {
     nombre_completo: usuario.nombre_completo,
     correo: usuario.correo,
     id_rol: usuario.id_rol,
-    nombre_rol: usuario.nombre_rol,
+    nombre_rol: nombrePublico(usuario.nombre_rol),
   };
 
   return {
@@ -86,7 +87,7 @@ async function solicitarRecuperacion(correo) {
     });
   } catch (err) {
     // Se registra en el servidor; al usuario no se le dice para no revelar que la cuenta existe.
-    console.error('Error enviando correo de recuperación:', err.message);
+    console.error('Error enviando correo de recuperación:', err.status ?? err.code ?? 'SMTP');
   }
 }
 

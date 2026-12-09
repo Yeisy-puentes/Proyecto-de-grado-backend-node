@@ -1,4 +1,4 @@
-const transporter = require('../config/mailer');
+const { send } = require('./configuracion-smtp');
 const formatMoney = require('../utils/formatMoney');
 const { formatHora } = require('../utils/hora');
 
@@ -29,7 +29,7 @@ function construirHtmlArregloListo({ cliente, arreglo, saldoPendiente }) {
     <div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:0 auto;color:#1e293b;">
       <h2 style="color:#1e3a8a;">${EMPRESA_NOMBRE}</h2>
       <p>Hola <strong>${cliente.nombre_completo}</strong>,</p>
-      <p>Tu arreglo <strong>#${arreglo.id_arreglo}</strong> (${arreglo.descripcion || 'sin descripción'}) ya está <strong>listo para recoger</strong>.</p>
+      <p>Tu arreglo <strong>#${arreglo.numero_visible ?? arreglo.id_arreglo}</strong> (${arreglo.descripcion || 'sin descripción'}) ya está <strong>listo para recoger</strong>.</p>
       <table style="width:100%;border-collapse:collapse;margin:16px 0;font-size:14px;">
         <tr><td style="padding:4px 0;color:#64748b;">Fecha de ingreso</td><td style="text-align:right;">${formatFechaHora(arreglo.fecha_ingreso, arreglo.hora_ingreso)}</td></tr>
         ${arreglo.fecha_entrega ? `<tr><td style="padding:4px 0;color:#64748b;">Fecha de entrega</td><td style="text-align:right;">${formatFechaHora(arreglo.fecha_entrega, arreglo.hora_entrega)}</td></tr>` : ''}
@@ -37,7 +37,7 @@ function construirHtmlArregloListo({ cliente, arreglo, saldoPendiente }) {
       </table>
       ${bloqueSaldo}
       <p style="margin-top:24px;">¡Gracias por confiar en nosotros!</p>
-      <p style="color:#64748b;font-size:12px;">${EMPRESA_NOMBRE} — Este es un correo automático, por favor no respondas a este mensaje.</p>
+      <p style="color:#64748b;font-size:12px;">${EMPRESA_NOMBRE} — Este es un correo automático.</p>
     </div>
   `;
 }
@@ -55,7 +55,7 @@ function construirHtmlRecuperacion({ nombre, enlace, minutos }) {
       </p>
       <p style="font-size:13px;color:#475569;">El enlace vence en ${minutos} minutos y solo se puede usar una vez.</p>
       <p style="font-size:13px;color:#475569;">Si no fuiste tú, ignora este correo: tu contraseña no cambiará.</p>
-      <p style="color:#64748b;font-size:12px;margin-top:24px;">${EMPRESA_NOMBRE} — Este es un correo automático, por favor no respondas a este mensaje.</p>
+      <p style="color:#64748b;font-size:12px;margin-top:24px;">${EMPRESA_NOMBRE} — Este es un correo automático.</p>
     </div>
   `;
 }
@@ -66,8 +66,7 @@ function escaparHtml(texto) {
 
 /** Envía el enlace para restablecer la contraseña. Lanza el error si el envío falla. */
 async function enviarRecuperacionContrasena({ correo, nombre, enlace, minutos }) {
-  await transporter.sendMail({
-    from: process.env.MAIL_FROM,
+  await send({
     to: correo,
     subject: `${EMPRESA_NOMBRE} — Restablecer contraseña`,
     html: construirHtmlRecuperacion({ nombre, enlace, minutos }),
@@ -80,17 +79,45 @@ async function enviarArregloListo({ cliente, arreglo, saldoPendiente }) {
   }
 
   try {
-    await transporter.sendMail({
-      from: process.env.MAIL_FROM,
+    await send({
       to: cliente.correo,
-      subject: `${EMPRESA_NOMBRE} — Tu arreglo #${arreglo.id_arreglo} está listo para recoger`,
+      subject: `${EMPRESA_NOMBRE} — Tu arreglo #${arreglo.numero_visible ?? arreglo.id_arreglo} está listo para recoger`,
       html: construirHtmlArregloListo({ cliente, arreglo, saldoPendiente }),
     });
     return { enviado: true };
   } catch (err) {
-    console.error('Error enviando correo de arreglo listo:', err.message);
+    console.error('Error enviando correo de arreglo listo:', err.status ?? err.code ?? 'SMTP');
     return { enviado: false, motivo: 'Error al enviar el correo' };
   }
 }
 
-module.exports = { enviarRecuperacionContrasena, enviarArregloListo };
+async function enviarPedidoListo({ cliente, pedido, saldoPendiente }) {
+  const correo = cliente?.correo?.trim();
+  if (!correo || !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(correo)) {
+    return { enviado: false, motivo: 'El cliente no tiene un correo válido registrado.' };
+  }
+  const numero = String(pedido.numero);
+  const saldo = saldoPendiente === null ? '' : Number(saldoPendiente) > 0
+    ? `<p style="padding:12px;border:1px solid #fdba74;border-radius:8px;background:#fff7ed;">Saldo pendiente: <strong>${formatMoney(saldoPendiente)}</strong>.</p>`
+    : '<p>Tu pedido no tiene saldo pendiente.</p>';
+  try {
+    await send({
+      to: correo,
+      subject: `${EMPRESA_NOMBRE} — Tu pedido #${numero} está listo para recoger`,
+      html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#1e293b;">
+        <h2 style="color:#1e3a8a;">${escaparHtml(EMPRESA_NOMBRE)}</h2>
+        <p>Hola <strong>${escaparHtml(cliente.nombre_completo)}</strong>,</p>
+        <p>Tu pedido <strong>#${escaparHtml(numero)}</strong>${pedido.producto ? ' ('+escaparHtml(pedido.producto)+')' : ''} ya está <strong>listo para recoger</strong>.</p>
+        ${saldo}
+        <p>¡Gracias por confiar en nosotros!</p>
+        <p style="color:#64748b;font-size:12px;">Este es un correo automático.</p>
+      </div>`,
+    });
+    return { enviado: true };
+  } catch (err) {
+    console.error('No se confirmó el correo de pedido listo:', err.status ?? err.code ?? 'SMTP');
+    return { enviado: false, motivo: 'No se pudo confirmar el envío del correo.' };
+  }
+}
+
+module.exports = { enviarRecuperacionContrasena, enviarArregloListo, enviarPedidoListo };

@@ -6,6 +6,15 @@ const estadoRepo = require('../repositories/estado.repository');
 const emailService = require('../services/email.service');
 const { normalizarHora } = require('../utils/hora');
 
+const relojRecepcion = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'America/Bogota', year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+});
+function recepcionActual() {
+  const { year,month,day,hour,minute,second } = Object.fromEntries(relojRecepcion.formatToParts(new Date()).map(p => [p.type,p.value]));
+  return {fecha_ingreso: year+'-'+month+'-'+day, hora_ingreso: hour+':'+minute+':'+second};
+}
+
 const ESTADO_INICIAL = 'Pendiente';
 const ESTADO_LISTO = 'Listo';
 
@@ -39,6 +48,7 @@ async function resolverIdEstado(id_estado) {
   }
   const estado = await estadoRepo.findById(id_estado);
   if (!estado) throw badRequest('id_estado inválido');
+  if (estado.nombre_estado === 'Dado de baja') throw badRequest('Usa la opción Dar de baja.');
   return estado.id_estado;
 }
 
@@ -79,18 +89,31 @@ function validarHoras({ fecha_ingreso, hora_ingreso, fecha_entrega, hora_entrega
   }
 }
 
+function validarFechaEntrega(fecha) {
+  const match = typeof fecha === 'string' && /^([1-9]\d{3})-(\d{2})-(\d{2})$/.exec(fecha);
+  if (!match || new Date(Date.UTC(+match[1], +match[2] - 1, +match[3])).toISOString().slice(0, 10) !== fecha) {
+    throw badRequest('Ingresa una fecha de entrega válida.');
+  }
+  return fecha;
+}
+
 async function create(data) {
-  const requeridos = ['fecha_ingreso', 'valor', 'id_cliente'];
+  const requeridos = ['valor', 'id_cliente'];
   const faltante = requeridos.find((campo) => !data[campo] && data[campo] !== 0);
   if (faltante) throw badRequest(`${faltante} es requerido`);
   if (Number(data.valor) < 0) throw badRequest('valor debe ser mayor o igual a 0');
 
-  const id_estado = await resolverIdEstado(data.id_estado);
-  const hora_ingreso = normalizarHora(data.hora_ingreso, 'hora_ingreso');
+  const fecha_entrega = validarFechaEntrega(data.fecha_entrega);
+  const {fecha_ingreso, hora_ingreso} = recepcionActual();
   const hora_entrega = normalizarHora(data.hora_entrega, 'hora_entrega');
-  validarHoras({ fecha_ingreso: data.fecha_ingreso, hora_ingreso, fecha_entrega: data.fecha_entrega, hora_entrega });
+  if (!hora_entrega) throw badRequest('Ingresa la hora estimada de entrega.');
+  if (fecha_entrega < fecha_ingreso) {
+    throw badRequest('La fecha de entrega no puede ser anterior a la fecha de ingreso.');
+  }
+  validarHoras({ fecha_ingreso, hora_ingreso, fecha_entrega, hora_entrega });
+  const id_estado = await resolverIdEstado(data.id_estado);
 
-  const abono = await validarAbonoInicial(data.abono_inicial, Number(data.valor), data.fecha_ingreso);
+  const abono = await validarAbonoInicial(data.abono_inicial, Number(data.valor), fecha_ingreso);
 
   // El arreglo y su abono se guardan juntos: si falla el abono, no queda el arreglo a medias.
   const conn = await pool.getConnection();
@@ -99,9 +122,9 @@ async function create(data) {
     await conn.beginTransaction();
     id = await repo.insert({
       descripcion: data.descripcion ?? null,
-      fecha_ingreso: data.fecha_ingreso,
+      fecha_ingreso,
       hora_ingreso,
-      fecha_entrega: data.fecha_entrega ?? null,
+      fecha_entrega,
       hora_entrega,
       valor: data.valor,
       id_cliente: data.id_cliente,
@@ -120,7 +143,7 @@ async function create(data) {
   return repo.findById(id);
 }
 
-/** Abono opcional al crear el arreglo: { monto, id_tipo_pago, fecha_pago? }. Devuelve null si no hay abono. */
+/** Abono opcional al crear el arreglo: { monto, id_tipo_pago }. Devuelve null si no hay abono. */
 async function validarAbonoInicial(abono, valor, fechaIngreso) {
   if (!abono || !Number(abono.monto)) return null;
 
@@ -135,28 +158,31 @@ async function validarAbonoInicial(abono, valor, fechaIngreso) {
   return {
     monto,
     id_tipo_pago: tipoPago.id_tipo_pago,
-    fecha_pago: abono.fecha_pago || fechaIngreso,
+    fecha_pago: fechaIngreso,
   };
 }
 
 async function update(id, data) {
   const actual = await getById(id);
+  if (actual.nombre_estado === 'Dado de baja') throw badRequest('El arreglo ya está dado de baja.');
   const id_estado = data.id_estado ? await resolverIdEstado(data.id_estado) : actual.id_estado;
 
-  if (data.valor !== undefined && Number(data.valor) < 0) {
-    throw badRequest('valor debe ser mayor o igual a 0');
+  // Clientes anteriores pueden seguir enviando el valor sin cambios.
+  if (data.valor != null && (actual.valor == null || Number(data.valor) !== Number(actual.valor))) {
+    throw badRequest('Para cambiar el valor usa la acción Editar precio.');
   }
 
-  // Las horas se pueden borrar enviando null / "" (por eso no se usa ??).
-  const hora_ingreso = data.hora_ingreso !== undefined
-    ? normalizarHora(data.hora_ingreso, 'hora_ingreso')
-    : actual.hora_ingreso;
+  const {fecha_ingreso, hora_ingreso} = actual;
   const hora_entrega = data.hora_entrega !== undefined
     ? normalizarHora(data.hora_entrega, 'hora_entrega')
     : actual.hora_entrega;
-  const fecha_ingreso = data.fecha_ingreso ?? actual.fecha_ingreso;
   const fecha_entrega = data.fecha_entrega ?? actual.fecha_entrega;
-  validarHoras({ fecha_ingreso, hora_ingreso, fecha_entrega, hora_entrega });
+  if (claveFecha(fecha_entrega) !== claveFecha(actual.fecha_entrega) || hora_entrega !== actual.hora_entrega) {
+    if (fecha_entrega && fecha_ingreso && claveFecha(fecha_entrega) < claveFecha(fecha_ingreso)) {
+      throw badRequest('La fecha de entrega no puede ser anterior a la fecha de ingreso.');
+    }
+    validarHoras({ fecha_ingreso, hora_ingreso, fecha_entrega, hora_entrega });
+  }
 
   const actualizado = await repo.update(id, {
     descripcion: data.descripcion ?? actual.descripcion,
@@ -164,9 +190,9 @@ async function update(id, data) {
     hora_ingreso,
     fecha_entrega,
     hora_entrega,
-    valor: data.valor ?? actual.valor,
     id_cliente: data.id_cliente ?? actual.id_cliente,
     id_estado,
+    nombre_estado: (await estadoRepo.findById(id_estado))?.nombre_estado,
     // Quien registró el arreglo no cambia al editarlo.
     id_usuario: actual.id_usuario,
   });
@@ -177,6 +203,7 @@ async function update(id, data) {
 
 async function notificarListo(id) {
   const arreglo = await getById(id);
+  if (arreglo.nombre_estado === 'Dado de baja') throw badRequest('El arreglo ya está dado de baja.');
   return emailService.enviarArregloListo({
     cliente: { nombre_completo: arreglo.nombre_completo, correo: arreglo.correo },
     arreglo,
@@ -185,6 +212,7 @@ async function notificarListo(id) {
 }
 
 async function remove(id) {
+  if ((await getById(id)).nombre_estado === 'Dado de baja') throw badRequest('Un arreglo dado de baja conserva su historial.');
   await getById(id);
   return repo.remove(id);
 }
