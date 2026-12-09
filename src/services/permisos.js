@@ -11,6 +11,7 @@ const pantallas = [
   { clave: 'pedidos', nombre: 'Pedidos', editable: true },
   { clave: 'productos', nombre: 'Productos', editable: true },
   { clave: 'series-documentos', nombre: 'Facturas y remisiones', editable: true },
+  { clave: 'confecciones', nombre: 'Confecciones', editable: true },
 ];
 const legacy = pantallasBase.flatMap(p => [p.clave + ':ver', ...(p.editable ? [p.clave + ':gestionar'] : [])]);
 const permitidos = pantallas.flatMap(p => [p.clave + ':ver', ...(p.editable ? [p.clave + ':gestionar'] : [])]);

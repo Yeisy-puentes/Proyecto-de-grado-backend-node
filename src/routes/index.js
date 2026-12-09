@@ -26,6 +26,7 @@ router.use('/series-documentos', require('./series-documentos.routes'));
 router.use('/catalogo-productos', require('./catalogo-productos.routes'));
 router.use('/ventas-productos', moduleAccess(['pedidos:ver'], ['pedidos:gestionar']), require('./ventas-productos.routes'));
 router.use('/pedidos-productos', moduleAccess(['pedidos:ver'], ['pedidos:gestionar']), require('./pedidos-productos.routes'));
+router.use('/confecciones', require('./confecciones.routes'));
 router.use('/bajas-trabajo', require('./bajas-trabajo.routes'));
 router.use('/dashboard-entregas', moduleAccess(['dashboard:ver'], []), require('./dashboard-entregas.routes'));
 router.use('/agenda-entregas', moduleAccess(['agenda:ver'], []), require('./agenda-entregas.routes'));

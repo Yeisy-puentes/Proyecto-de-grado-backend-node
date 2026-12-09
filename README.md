@@ -120,3 +120,18 @@ numera los registros nuevos ya existentes por orden de creación e inicializa do
 independientes desde el mayor número disponible en cada serie. Se puede volver a ejecutar sin
 renumerar registros ni disminuir contadores. La numeración de facturas y remisiones no cambia.
 Mantén las escrituras pausadas hasta que el nuevo backend esté activo.
+
+### Módulo de confecciones
+
+Ejecuta `sql/migracion_confecciones.sql` (compatible con MariaDB y MySQL) antes de desplegar.
+Crea `tarifas_confeccion`, `confecciones_registro` y `confecciones_pagos`, y agrega la pantalla
+**Confecciones** a los permisos:
+
+- `confecciones:ver`: la confeccionista ve los pedidos pendientes o en confección, los marca como
+  terminados (el pedido pasa a **Listo** y queda a su nombre con la fecha del día), registra trabajos
+  sin pedido y consulta sus registros, el cruce de cuentas y sus pagos.
+- `confecciones:gestionar`: la administradora asigna la tarifa de cada producto, registra su propio
+  control, revisa el cruce de cuentas y registra los pagos con su forma de pago.
+
+Rutas en `/api/confecciones`: `confeccionistas`, `tarifas`, `pendientes`, `pedidos/:id/terminar`,
+`registros`, `cruce`, `pagos` y `resumen`.
