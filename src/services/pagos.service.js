@@ -2,7 +2,6 @@ const pool = require('../config/db');
 const {monto: montoExacto} = require('../utils/montos');
 const repo = require('../repositories/pagos.repository');
 const arregloRepo = require('../repositories/arreglo.repository');
-const formatMoney = require('../utils/formatMoney');
 
 function notFoundError() {
   const err = new Error('Pago no encontrado');
@@ -28,26 +27,6 @@ async function getById(id) {
 
 async function getByArreglo(idArreglo) {
   return repo.findByArreglo(idArreglo);
-}
-
-async function validarSaldoDisponible(idArreglo, monto, { excluirPagoId } = {}) {
-  const arreglo = await arregloRepo.findById(idArreglo);
-  if (arreglo?.nombre_estado === 'Dado de baja') throw Object.assign(new Error('El arreglo ya está dado de baja.'), {status:409});
-  if (!arreglo) throw badRequest('id_arreglo inválido');
-  if(arreglo.saldo_pendiente===null)throw Object.assign(new Error('El saldo requiere conciliación.'),{status:409});
-
-  let totalPagado = await repo.sumPagosByArreglo(idArreglo);
-  if (excluirPagoId) {
-    const pagoActual = await repo.findById(excluirPagoId);
-    if (pagoActual && Number(pagoActual.id_arreglo) === Number(idArreglo)) totalPagado -= Number(pagoActual.monto);
-  }
-
-  const saldoDisponible = Number(arreglo.valor) - totalPagado;
-  if (monto > saldoDisponible + 0.001) {
-    throw badRequest(
-      `El monto (${formatMoney(monto)}) supera el saldo pendiente del arreglo (${formatMoney(saldoDisponible)})`
-    );
-  }
 }
 
 async function create(data) {
@@ -95,22 +74,38 @@ async function create(data) {
 }
 
 async function update(id, data) {
-  const actual = await getById(id);
-  const anterior=await arregloRepo.findById(actual.id_arreglo);
-  if(anterior?.nombre_estado === 'Dado de baja') throw Object.assign(new Error('El arreglo ya está dado de baja.'),{status:409});
-  const idArreglo = data.id_arreglo ?? actual.id_arreglo;
-  const monto = data.monto !== undefined ? Number(data.monto) : Number(actual.monto);
-
-  if (montoExacto(monto) === null || monto <= 0) throw badRequest('monto debe ser mayor a 0');
-  if (Number(idArreglo) !== Number(actual.id_arreglo)) throw badRequest('El pago pertenece a otro arreglo.');
-  await validarSaldoDisponible(idArreglo, monto, { excluirPagoId: id });
-
-  return repo.update(id, {
-    monto,
-    fecha_pago: data.fecha_pago ?? actual.fecha_pago,
-    id_tipo_pago: data.id_tipo_pago ?? actual.id_tipo_pago,
-    id_arreglo: idArreglo,
-  });
+  const original = await getById(id);
+  if (data.id_arreglo != null && Number(data.id_arreglo) !== Number(original.id_arreglo)) {
+    throw badRequest('El pago pertenece a otro arreglo.');
+  }
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [[arreglo]] = await conn.execute(`SELECT a.valor,a.saldo_verificable,e.nombre_estado
+      FROM arreglos a JOIN estados e USING(id_estado) WHERE a.id_arreglo=? FOR UPDATE`, [original.id_arreglo]);
+    if (!arreglo || arreglo.nombre_estado === 'Dado de baja') {
+      throw Object.assign(new Error('El arreglo no admite cambios en sus pagos.'), {status:409});
+    }
+    const [[actual]] = await conn.execute('SELECT monto,fecha_pago,id_tipo_pago FROM pagos WHERE id_pago=? AND id_arreglo=? FOR UPDATE', [id,original.id_arreglo]);
+    if (!actual) throw notFoundError();
+    const nuevo = data.monto ?? actual.monto;
+    const monto = montoExacto(nuevo), valor = montoExacto(arreglo.valor);
+    if (monto === null || monto <= 0n) throw badRequest('monto debe ser mayor a 0');
+    const [[suma]] = await conn.execute(`SELECT COALESCE(SUM(monto),0) monto,
+      COALESCE(SUM(CASE WHEN id_pago<>? THEN monto ELSE 0 END),0) otros
+      FROM pagos WHERE id_arreglo=?`, [id,original.id_arreglo]);
+    const pagado = montoExacto(suma.monto), otros = montoExacto(suma.otros);
+    if (!arreglo.saldo_verificable || valor === null || pagado === null || otros === null || pagado > valor) {
+      throw Object.assign(new Error('El saldo requiere conciliación.'),{status:409});
+    }
+    if (monto + otros > valor) throw badRequest('El monto supera el saldo pendiente del arreglo.');
+    await conn.execute('UPDATE pagos SET monto=?,fecha_pago=?,id_tipo_pago=? WHERE id_pago=?',
+      [nuevo,data.fecha_pago ?? actual.fecha_pago,data.id_tipo_pago ?? actual.id_tipo_pago,id]);
+    await conn.commit();
+  } catch (error) {
+    await conn.rollback(); throw error;
+  } finally { conn.release(); }
+  return getById(id);
 }
 
 async function remove(id) {

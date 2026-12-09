@@ -4,7 +4,8 @@ const {createHash}=require('node:crypto');
 const pool=require('../config/db');
 const {id,texto,talla,money,decimal,fecha,hoy,assert,trans}=require('../utils/ventas');
 const router=Router();
-const {SALDO_VENTAS_CLIENTE,resumirSaldoVentas}=require('../utils/saldo-ventas-cliente');
+const {leerPagina,desplazamiento,metadatos}=require('../utils/paginacion');
+const {SALDO_VENTAS_CLIENTE,RESUMEN_SALDO_VENTAS_CLIENTE,resumirSaldoVentas}=require('../utils/saldo-ventas-cliente');
 const {siguienteNumeroTrabajo}=require('../utils/consecutivos-trabajo');
 const {tipoValido:tipo,bloquearTipo,asignarNumero}=require('../utils/series-documentos');
 const numero=x=>texto(x,64)?x.trim().toUpperCase():null;
@@ -22,7 +23,13 @@ router.get('/catalogo',async(req,res,next)=>{
 });
 router.get('/clientes/:cliente',async(req,res,next)=>{
  try{
-  const {desde,anteriores}=req.query,c=req.params.cliente;
+  const {desde,anteriores,soloResumen,porPagina}=req.query,c=req.params.cliente;
+  if(soloResumen!==undefined&&soloResumen!=='1')return res.status(400).json({error:'Modo de consulta inválido'});
+  if(soloResumen==='1'){
+   const [[r]]=await pool.execute(RESUMEN_SALDO_VENTAS_CLIENTE,[c,c]);
+   return res.json({saldoVentas:{pendiente:r.pendiente,cantidad:Number(r.cantidad),porConciliar:Number(r.porConciliar)}});
+  }
+  const tamano=leerPagina({porPagina}).porPagina;
   const pagina=v=>v===undefined?1:typeof v==='string'&&/^[1-9]\d{0,5}$/.test(v)?Number(v):null;
   const pd=pagina(req.query.paginaDocumentos),pa=pagina(req.query.paginaAnteriores);
   const pc=pagina(req.query.paginaConfecciones);
@@ -33,8 +40,10 @@ router.get('/clientes/:cliente',async(req,res,next)=>{
    (SELECT COUNT(*) FROM venta_documentos WHERE id_cliente=?) totalDocumentos,
    (SELECT COUNT(*) FROM pedidos_producto p WHERE p.id_cliente=? AND p.id_documento IS NULL AND NOT (${enConfeccion})) totalAnteriores,
    (SELECT COUNT(*) FROM pedidos_producto p WHERE p.id_cliente=? AND (${enConfeccion})) totalConfecciones`,[c,c,c]);
-  const [d]=await pool.execute("SELECT CAST(id_documento AS CHAR) id,tipo,numero,observaciones,resolucion,DATE_FORMAT(fecha,'%Y-%m-%d') fecha FROM venta_documentos WHERE id_cliente=?"+(desde?' AND id_documento<?':'')+" ORDER BY id_documento DESC LIMIT 21 OFFSET ?",desde?[c,desde,0]:[c,(pd-1)*20]);
-  const documentos=d.slice(0,20), ids=documentos.map(x=>x.id);
+  const totalDocs=Number(totales.totalDocumentos), totalAnt=Number(totales.totalAnteriores), totalConf=Number(totales.totalConfecciones);
+  const docPag={pagina:pd,porPagina:tamano}, antPag={pagina:pa,porPagina:tamano}, confPag={pagina:pc,porPagina:tamano};
+  const [d]=await pool.execute("SELECT CAST(id_documento AS CHAR) id,tipo,numero,observaciones,resolucion,DATE_FORMAT(fecha,'%Y-%m-%d') fecha FROM venta_documentos WHERE id_cliente=?"+(desde?' AND id_documento<?':'')+" ORDER BY id_documento DESC LIMIT ? OFFSET ?",desde?[c,desde,tamano+1,0]:[c,tamano+1,desplazamiento(totalDocs,docPag)]);
+  const documentos=d.slice(0,tamano), ids=documentos.map(x=>x.id);
   const campos=`CAST(p.id_pedido AS CHAR) id,CAST(p.id_documento AS CHAR) documento,CAST(COALESCE(p.numero_operativo,p.origen_id,p.id_pedido) AS CHAR) numero,
    p.producto_original producto,p.cantidad,p.talla,p.modalidad,${estadoPedidoSQL} estado,p.valor,p.precio_unitario,p.descuento,
    DATE_FORMAT(p.fecha_ingreso,'%Y-%m-%d') fecha, DATE_FORMAT(p.fecha_prevista,'%Y-%m-%d') prevista,
@@ -42,12 +51,13 @@ router.get('/clientes/:cliente',async(req,res,next)=>{
   const resumenPago=`p.saldo_verificable,
   CAST(COALESCE((SELECT SUM(ab.monto) FROM pagos_pedido_producto ab WHERE ab.id_pedido=p.id_pedido),0) AS CHAR) pagado`;
  const [lineas]=ids.length?await pool.query('SELECT '+campos+', '+resumenPago+' FROM pedidos_producto p WHERE p.id_cliente=? AND p.id_documento IN (?) ORDER BY p.id_pedido',[c,ids]):[[]];
-  const [confecciones]=await pool.execute('SELECT '+campos+', d.tipo documentoTipo,d.numero documentoNumero FROM pedidos_producto p LEFT JOIN venta_documentos d ON d.id_documento=p.id_documento AND d.id_cliente=p.id_cliente WHERE p.id_cliente=? AND ('+enConfeccion+') ORDER BY p.fecha_prevista IS NULL,p.fecha_prevista,p.hora_prevista,p.id_pedido LIMIT 20 OFFSET ?',[c,(pc-1)*20]);
-  const [prev]=await pool.execute('SELECT '+campos+' FROM pedidos_producto p WHERE p.id_cliente=? AND p.id_documento IS NULL AND NOT ('+enConfeccion+')'+(anteriores?' AND p.id_pedido<?':'')+' ORDER BY p.id_pedido DESC LIMIT 21 OFFSET ?',anteriores?[c,anteriores,0]:[c,(pa-1)*20]);
+  const [confecciones]=await pool.execute('SELECT '+campos+', d.tipo documentoTipo,d.numero documentoNumero FROM pedidos_producto p LEFT JOIN venta_documentos d ON d.id_documento=p.id_documento AND d.id_cliente=p.id_cliente WHERE p.id_cliente=? AND ('+enConfeccion+') ORDER BY p.fecha_prevista IS NULL,p.fecha_prevista,p.hora_prevista,p.id_pedido LIMIT ? OFFSET ?',[c,tamano,desplazamiento(totalConf,confPag)]);
+  const [prev]=await pool.execute('SELECT '+campos+' FROM pedidos_producto p WHERE p.id_cliente=? AND p.id_documento IS NULL AND NOT ('+enConfeccion+')'+(anteriores?' AND p.id_pedido<?':'')+' ORDER BY p.id_pedido DESC LIMIT ? OFFSET ?',anteriores?[c,anteriores,tamano+1,0]:[c,tamano+1,desplazamiento(totalAnt,antPag)]);
   const [saldosPedidos]=await pool.execute(SALDO_VENTAS_CLIENTE,[c,c]);
   const saldoVentas=resumirSaldoVentas(saldosPedidos);
-  res.json({saldoVentas,confecciones,totalConfecciones:Number(totales.totalConfecciones),totalDocumentos:Number(totales.totalDocumentos),totalAnteriores:Number(totales.totalAnteriores),documentos:documentos.map(x=>({...x,lineas:lineas.filter(l=>l.documento===x.id)})),siguiente:d.length>20?documentos.at(-1).id:null,
-   anteriores:prev.slice(0,20),siguienteAnterior:prev.length>20?prev[19].id:null});
+  res.json({saldoVentas,confecciones,totalConfecciones:Number(totales.totalConfecciones),totalDocumentos:Number(totales.totalDocumentos),totalAnteriores:Number(totales.totalAnteriores),documentos:documentos.map(x=>({...x,lineas:lineas.filter(l=>l.documento===x.id)})),siguiente:d.length>tamano?documentos.at(-1).id:null,
+   anteriores:prev.slice(0,tamano),siguienteAnterior:prev.length>tamano?prev[tamano-1].id:null,
+   paginacion:{documentos:metadatos(totalDocs,docPag,documentos.length),anteriores:metadatos(totalAnt,antPag,Math.min(tamano,prev.length)),confecciones:metadatos(totalConf,confPag,confecciones.length)}});
  }catch(e){next(e);}
 });
 router.post('/clientes/:cliente',(req,res,next)=>{

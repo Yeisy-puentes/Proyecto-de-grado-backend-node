@@ -2,7 +2,7 @@ const {estadoPedidoSQL}=require('./estado-pedido');
 const { decimal, money } = require('./ventas');
 
 // Una fila por pedido: cada abono se resta una sola vez.
-const SALDO_VENTAS_CLIENTE = `
+const BASE_SALDO_VENTAS_CLIENTE = `
  SELECT CAST(p.id_pedido AS CHAR) id,
         CAST(COALESCE(p.numero_operativo,p.origen_id,p.id_pedido) AS CHAR) numero,
         p.producto_original producto,
@@ -20,8 +20,14 @@ const SALDO_VENTAS_CLIENTE = `
    WHERE pp.id_cliente=? GROUP BY ab.id_pedido
  ) pg ON pg.id_pedido=p.id_pedido
  LEFT JOIN venta_documentos d ON d.id_documento=p.id_documento AND d.id_cliente=p.id_cliente
- WHERE p.id_cliente=?
- ORDER BY p.fecha_ingreso DESC,p.id_pedido DESC`;
+ WHERE p.id_cliente=?`;
+const SALDO_VENTAS_CLIENTE = BASE_SALDO_VENTAS_CLIENTE + ' ORDER BY p.fecha_ingreso DESC,p.id_pedido DESC';
+
+const RESUMEN_SALDO_VENTAS_CLIENTE = `SELECT
+ CAST(COALESCE(SUM(CAST(saldo AS DECIMAL(18,2))),0.00) AS CHAR) pendiente,
+ COUNT(CASE WHEN CAST(saldo AS DECIMAL(18,2))>0 THEN 1 END) cantidad,
+ COUNT(CASE WHEN saldo IS NULL THEN 1 END) porConciliar
+ FROM (${BASE_SALDO_VENTAS_CLIENTE}) ventas`;
 
 function resumirSaldoVentas(filas) {
   const detalle = [];
@@ -38,4 +44,4 @@ function resumirSaldoVentas(filas) {
   return { pendiente: decimal(total), cantidad: detalle.length, porConciliar, detalle };
 }
 
-module.exports = { SALDO_VENTAS_CLIENTE, resumirSaldoVentas };
+module.exports = { SALDO_VENTAS_CLIENTE, RESUMEN_SALDO_VENTAS_CLIENTE, resumirSaldoVentas };

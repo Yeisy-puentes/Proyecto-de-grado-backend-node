@@ -1,20 +1,20 @@
 const { Router } = require('express');
 const controller = require('../controllers/reportes.controller');
 
+const {leerPagina}=require('../utils/paginacion');
 const router = Router();
 const { consultar } = require('../repositories/por-cobrar.repository');
 const asyncHandler = require('../utils/asyncHandler');
 
 router.get('/por-cobrar', asyncHandler(async (req,res)=>{
-  const { tipo='todos',vista='todos',q='',pagina='1' }=req.query;
+  const { tipo='todos',vista='todos',q='' }=req.query;
   if(!['todos','arreglo','pedido'].includes(tipo)
       ||!['todos','saldo','revisar'].includes(vista)
-      ||typeof q!=='string'||q.length>100
-      ||typeof pagina!=='string'||!(/^[1-9]\d{0,5}$/).test(pagina)){
+      ||typeof q!=='string'||q.length>100){
     return res.status(400).json({error:'Filtros inválidos para el informe por cobrar.'});
   }
   res.set('Cache-Control','no-store');
-  res.json(await consultar({tipo,vista,q:q.trim(),pagina:Number(pagina)}));
+  res.json(await consultar({tipo,vista,q:q.trim(),...leerPagina(req.query)}));
 }));
 
 router.get('/resumen', controller.getResumen);

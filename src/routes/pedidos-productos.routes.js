@@ -2,6 +2,7 @@ const {Router}=require('express');
 const pool=require('../config/db');
 const {estadoPedidoSQL:estadoSQL,transiciones}=require('../utils/estado-pedido');
 const {enviarPedidoListo}=require('../services/email.service');
+const {leerPagina,metadatos,paginado:solicitaPagina}=require('../utils/paginacion');
 const router=Router();
 const money=(value)=>{
  if(typeof value!=='string'||!/^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/.test(value))return null;
@@ -38,15 +39,19 @@ async function cargar(req,res,next){
    if(!c)return res.status(404).json({error:'Cliente no encontrado'});
    cliente=c.nombre;
   }
-  const {desde,buscar,pedido,fecha,pagina}=req.query;
+  const {desde,buscar,pedido,fecha,pagina,activos}=req.query;
   const estado=req.query.estado==='Pedido'?'Pendiente':req.query.estado;
-  const paginado=pagina!==undefined;
+  const paginado=solicitaPagina(req.query);
   if(desde!==undefined&&!id(desde)||pedido!==undefined&&!id(pedido)||
     estado!==undefined&&!['Pendiente','En confección','Listo','Entregado','Archivado','Dado de baja'].includes(estado)||
     buscar!==undefined&&!text(buscar,100)||fecha!==undefined&&!day(fecha)||
-    paginado&&(!id(pagina)||Number(pagina)>100000||!!desde))return invalid(res);
+    activos!==undefined&&(activos!=='1'||!req.params.cliente||!paginado||!!pedido||!!estado)||
+    paginado&&!!desde)return invalid(res);
   const condiciones=[], params=[];
   if(req.params.cliente){condiciones.push('p.id_cliente=?');params.push(req.params.cliente);}
+  if(activos==='1'){
+   condiciones.push(estadoSQL+" IN ('Pendiente','En confección','Listo')");
+  }
   if(desde){condiciones.push('p.id_pedido < ?');params.push(desde);}
   if(pedido){condiciones.push('p.id_pedido=?');params.push(pedido);}
   if(fecha){condiciones.push('p.fecha_prevista=?');params.push(fecha);}
@@ -60,20 +65,23 @@ async function cargar(req,res,next){
   const conteos=paginado?(await pool.execute(`SELECT ${estadoSQL} estado,COUNT(*) cantidad
     FROM pedidos_producto p JOIN clientes c USING(id_cliente) ${where(condiciones)} GROUP BY estado`,params))[0]:[];
   const total=paginado?conteos.filter(f=>!estado||f.estado===estado).reduce((n,f)=>n+Number(f.cantidad),0):null;
-  const pageSize=20;
-  const page=paginado?Math.min(Number(pagina),Math.max(1,Math.ceil(total/pageSize))):1;
+  let solicitud;
+  try { if(paginado) solicitud=leerPagina(req.query,activos==='1'?5:20); }
+  catch(e){return invalid(res,e.message);}
+  const pageSize=solicitud?.porPagina??20;
+  const page=paginado?metadatos(total,solicitud,0).paginaActual:1;
   if(estado){condiciones.push(estadoSQL+'=?');params.push(estado);}
   const detalle=!!(req.params.cliente&&pedido);
   const [rows]=await pool.execute(`SELECT CAST(p.id_pedido AS CHAR) id,CAST(COALESCE(p.numero_operativo,p.origen_id,p.id_pedido) AS CHAR) numero,p.id_cliente cliente_id,c.nombre_completo cliente,
-   p.producto_original producto,p.referencia_original referencia,p.talla,p.cantidad,p.valor,p.descuento,p.bono,p.observaciones,p.referido_por,${estadoSQL} estado,
+   p.producto_original producto,p.referencia_original referencia,p.talla,p.cantidad,p.valor,p.precio_unitario,p.descuento,p.bono,p.observaciones,p.referido_por,${estadoSQL} estado,
    DATE_FORMAT(p.fecha_prevista,'%Y-%m-%d') prevista,TIME_FORMAT(p.hora_prevista,'%H:%i') hora,DATE_FORMAT(p.fecha_entrega,'%Y-%m-%d') entrega,
    p.modalidad,CAST(p.id_medida AS CHAR) medida, DATE_FORMAT(m.fecha,'%Y-%m-%d') fecha_medida,p.saldo_verificable
-   ${detalle?`, DATE_FORMAT(p.fecha_ingreso,'%Y-%m-%d') ingreso, TIME_FORMAT(p.hora_entrega,'%H:%i') hora_entrega, p.precio_unitario,
+   ${detalle?`, DATE_FORMAT(p.fecha_ingreso,'%Y-%m-%d') ingreso, TIME_FORMAT(p.hora_entrega,'%H:%i') hora_entrega,
    d.numero documento_numero,d.tipo documento_tipo, m.dimensiones dimensiones_medida, m.observaciones observaciones_medida`:''}
    FROM pedidos_producto p JOIN clientes c USING(id_cliente) LEFT JOIN medidas_cliente m ON m.id_medida=p.id_medida AND m.id_cliente=p.id_cliente
    ${detalle?'LEFT JOIN venta_documentos d ON d.id_documento=p.id_documento AND d.id_cliente=p.id_cliente':''}
-   ${where(condiciones)} ORDER BY p.id_pedido DESC ${paginado?`LIMIT ${pageSize} OFFSET ${(page-1)*pageSize}`:'LIMIT 31'}`,params);
-  const pedidos=rows.slice(0,30);
+   ${where(condiciones)} ORDER BY ${activos==='1'?'p.fecha_prevista IS NULL, p.fecha_prevista, p.hora_prevista IS NULL, p.hora_prevista, ':''}p.id_pedido DESC ${paginado?`LIMIT ${pageSize} OFFSET ${(page-1)*pageSize}`:'LIMIT 31'}`,params);
+  const pedidos=paginado?rows:rows.slice(0,30);
   const [nuevos]=pedidos.length?await pool.query(`SELECT CAST(p.id_pedido AS CHAR) pedido,CAST(p.id_pago AS CHAR) id,p.clase,p.monto,DATE_FORMAT(p.fecha_pago,'%Y-%m-%d') fecha,t.tipo_pago metodo FROM pagos_pedido_producto p LEFT JOIN tipo_pago t USING(id_tipo_pago) WHERE p.id_pedido IN (?) ORDER BY p.id_pago`,[pedidos.map(r=>r.id)]):[[]];
   const porPedido=new Map(),local=new Map();
   for(const pago of nuevos){local.set(pago.pedido,(local.get(pago.pedido)||0n)+(money(String(pago.monto))??0n));}
@@ -88,7 +96,7 @@ async function cargar(req,res,next){
    }:null;
    return {...visible,pagado:decimal(pagado),...(detalle?{toma}:{}),saldo:saldo===null?null:decimal(saldo),pagos:porPedido.get(p.id)||[]};
   });
-  res.json({cliente,pedidos:dto,siguiente:!paginado&&rows.length>30?pedidos.at(-1).id:null,...(paginado?{total,pagina:page,conteos}:{})});
+  res.json({cliente,pedidos:dto,siguiente:!paginado&&rows.length>30?pedidos.at(-1).id:null,...(paginado?{total,pagina:page,conteos,paginacion:metadatos(total,solicitud,dto.length)}:{})});
  }catch(e){next(e);}
 }
 router.get('/',cargar);

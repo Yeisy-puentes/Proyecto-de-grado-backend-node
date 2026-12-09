@@ -18,7 +18,10 @@ const router = Router();
 router.use('/auth', authRoutes);
 
 router.use(authMiddleware);
+router.use('/preferencias/paginacion', require('./preferencias-paginacion.routes'));
+router.use('/precios-trabajos', require('./precios-trabajos.routes'));
 router.use('/configuracion/correo', require('./configuracion-correo.routes'));
+router.use('/configuracion/pagos-masivos', require('./pagos-masivos.routes'));
 router.use('/series-documentos', require('./series-documentos.routes'));
 router.use('/catalogo-productos', require('./catalogo-productos.routes'));
 router.use('/ventas-productos', moduleAccess(['pedidos:ver'], ['pedidos:gestionar']), require('./ventas-productos.routes'));

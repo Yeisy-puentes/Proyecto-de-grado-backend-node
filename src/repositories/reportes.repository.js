@@ -1,4 +1,5 @@
 const pool = require('../config/db');
+const { metadatos, desplazamiento, comoLike } = require('../utils/paginacion');
 
 const ARREGLO_EN_RANGO = `
   SELECT
@@ -51,7 +52,7 @@ async function ingresosPorPeriodo(desde, hasta, agrupacion) {
   return rows;
 }
 
-async function getResumenGeneral(desde, hasta, agrupacion) {
+async function totalesGenerales(desde, hasta) {
   const params = [desde, hasta];
 
   // arreglos_periodo, pendiente y clientes: arreglos recibidos en el período.
@@ -67,6 +68,12 @@ async function getResumenGeneral(desde, hasta, agrupacion) {
     [...params, ...params]
   );
 
+  return totales;
+}
+
+async function getResumenGeneral(desde, hasta, agrupacion) {
+  const params = [desde, hasta];
+  const totales = await totalesGenerales(desde, hasta);
   const [porEstado] = await pool.query(
     `SELECT nombre_estado, COUNT(*) AS total FROM (${ARREGLO_EN_RANGO}) t GROUP BY nombre_estado`,
     params
@@ -77,14 +84,32 @@ async function getResumenGeneral(desde, hasta, agrupacion) {
   return { totales, porEstado, ingresosPorPeriodo: ingresos };
 }
 
-async function getIngresos(desde, hasta, agrupacion) {
-  const params = [desde, hasta];
+const CODIGO_VISIBLE = "CONCAT('R', LPAD(numero_visible, GREATEST(CHAR_LENGTH(numero_visible), 3), '0'))";
 
-  const [detalle] = await pool.query(
-    `SELECT * FROM (${PAGO_EN_RANGO}) t ORDER BY fecha_pago DESC, id_pago DESC`,
-    params
+function filtroDetalle(solicitud, columnas) {
+  if (!solicitud?.buscar) return { sql: '', valores: [] };
+  return {
+    sql: 'WHERE (' + columnas.map(columna =>
+      `CONVERT(${columna} USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '='`
+    ).join(' OR ') + ')',
+    valores: columnas.map(() => comoLike(solicitud.buscar)),
+  };
+}
+
+async function consultarDetalle({ origen, parametros, columnas, orden, filtro, solicitud, agregados = 'COUNT(*) AS total' }) {
+  const valores = [...parametros, ...filtro.valores];
+  const desde = `FROM (${origen}) t ${filtro.sql}`;
+  const [[totales]] = await pool.execute(`SELECT ${agregados} ${desde}`, valores);
+  const total = Number(totales.total);
+  const [filas] = total === 0 ? [[]] : await pool.execute(
+    `SELECT ${columnas} ${desde} ORDER BY ${orden} LIMIT ? OFFSET ?`,
+    [...valores, solicitud.porPagina, desplazamiento(total, solicitud)]
   );
+  return { filas, totales, paginacion: metadatos(total, solicitud, filas.length) };
+}
 
+async function getIngresos(desde, hasta, agrupacion, solicitud) {
+  const params = [desde, hasta];
   const porPeriodo = await ingresosPorPeriodo(desde, hasta, agrupacion);
 
   const [porTipoPago] = await pool.query(
@@ -100,10 +125,29 @@ async function getIngresos(desde, hasta, agrupacion) {
     params
   );
 
+  if (solicitud) {
+    const filtro = filtroDetalle(solicitud, [CODIGO_VISIBLE, 'nombre_completo', 'tipo_pago',
+      "DATE_FORMAT(fecha_pago,'%d/%m/%y')", "DATE_FORMAT(fecha_pago,'%d/%m/%Y')", "DATE_FORMAT(fecha_pago,'%Y-%m-%d')"]);
+    const detalle = await consultarDetalle({
+      origen: PAGO_EN_RANGO, parametros: params, columnas: '*', orden: 'fecha_pago DESC, id_pago DESC',
+      filtro, solicitud, agregados: 'COUNT(*) AS total, COALESCE(SUM(monto),0) AS cobrado',
+    });
+    return {
+      detalle: detalle.filas, porPeriodo, porTipoPago, totales,
+      paginacion: detalle.paginacion,
+      totalesFiltrados: { cobrado: detalle.totales.cobrado, pagos: detalle.totales.total },
+      totalesPeriodo: await totalesGenerales(desde, hasta),
+    };
+  }
+
+  const [detalle] = await pool.query(
+    `SELECT * FROM (${PAGO_EN_RANGO}) t ORDER BY fecha_pago DESC, id_pago DESC`,
+    params
+  );
   return { detalle, porPeriodo, porTipoPago, totales };
 }
 
-async function getArreglosReporte(desde, hasta, agrupacion) {
+async function getArreglosReporte(desde, hasta, agrupacion, solicitud) {
   const params = [desde, hasta];
 
   const [porEstado] = await pool.query(
@@ -118,44 +162,65 @@ async function getArreglosReporte(desde, hasta, agrupacion) {
     params
   );
 
+  const columnas = 'id_arreglo, numero_visible, nombre_completo, descripcion, nombre_estado, fecha_ingreso, fecha_entrega';
+  const orden = 'fecha_ingreso DESC, id_arreglo DESC';
+  if (solicitud) {
+    const filtro = filtroDetalle(solicitud, [CODIGO_VISIBLE, 'nombre_completo', 'descripcion', 'nombre_estado',
+      "CASE WHEN TRIM(LOWER(nombre_estado)) = 'en proceso' THEN 'En Taller' END"]);
+    const detalle = await consultarDetalle({ origen: ARREGLO_EN_RANGO, parametros: params, columnas, orden, filtro, solicitud });
+    return { porEstado, porPeriodo, listado: detalle.filas, paginacion: detalle.paginacion, totalesPeriodo: await totalesGenerales(desde, hasta) };
+  }
+
   const [listado] = await pool.query(
-    `SELECT id_arreglo, numero_visible, nombre_completo, descripcion, nombre_estado, fecha_ingreso, fecha_entrega
-     FROM (${ARREGLO_EN_RANGO}) t
-     ORDER BY fecha_ingreso DESC`,
+    `SELECT ${columnas} FROM (${ARREGLO_EN_RANGO}) t ORDER BY ${orden}`,
     params
   );
-
   return { porEstado, porPeriodo, listado };
 }
 
-async function getClientesReporte(desde, hasta) {
+const RESUMEN_POR_CLIENTE = `
+  SELECT id_cliente, nombre_completo,
+         COUNT(*) AS total_arreglos,
+         COALESCE(SUM(valor), 0) AS total_facturado,
+         COALESCE(SUM(pagado), 0) AS total_cobrado,
+         COALESCE(SUM(pendiente), 0) AS saldo
+  FROM (${ARREGLO_EN_RANGO}) a
+  GROUP BY id_cliente, nombre_completo
+`;
+
+async function getClientesReporte(desde, hasta, solicitud, incluirDirectorio = false) {
   const params = [desde, hasta];
 
   const [topClientes] = await pool.query(
     `SELECT id_cliente, nombre_completo, COUNT(*) AS total_arreglos
      FROM (${ARREGLO_EN_RANGO}) t
      GROUP BY id_cliente, nombre_completo
-     ORDER BY total_arreglos DESC
+     ORDER BY total_arreglos DESC, id_cliente
      LIMIT 10`,
     params
   );
 
-  const [resumenPorCliente] = await pool.query(
-    `SELECT id_cliente, nombre_completo,
-            COUNT(*) AS total_arreglos,
-            COALESCE(SUM(valor), 0) AS total_facturado,
-            COALESCE(SUM(pagado), 0) AS total_cobrado,
-            COALESCE(SUM(pendiente), 0) AS saldo
-     FROM (${ARREGLO_EN_RANGO}) t
-     GROUP BY id_cliente, nombre_completo
-     ORDER BY nombre_completo`,
-    params
-  );
+  const orden = 'nombre_completo, id_cliente';
+  if (solicitud) {
+    const filtro = filtroDetalle(solicitud, ['nombre_completo']);
+    const detalle = await consultarDetalle({
+      origen: RESUMEN_POR_CLIENTE, parametros: params, columnas: '*', orden, filtro, solicitud,
+      agregados: `COUNT(*) AS total, COALESCE(SUM(total_arreglos),0) AS total_arreglos,
+        COALESCE(SUM(total_facturado),0) AS total_facturado, COALESCE(SUM(total_cobrado),0) AS total_cobrado,
+        COALESCE(SUM(saldo),0) AS saldo`,
+    });
+    const { total, ...totalesFiltrados } = detalle.totales;
+    return {
+      topClientes, resumenPorCliente: detalle.filas, paginacion: detalle.paginacion, totalesFiltrados,
+      totalesPeriodo: await totalesGenerales(desde, hasta),
+    };
+  }
 
+  const [resumenPorCliente] = await pool.query(`${RESUMEN_POR_CLIENTE} ORDER BY ${orden}`, params);
+  if (!incluirDirectorio) return { topClientes, resumenPorCliente };
   const [todosClientes] = await pool.query(
-    'SELECT id_cliente, nombre_completo, cedula, telefono, correo FROM clientes ORDER BY nombre_completo'
+    'SELECT id_cliente, nombre_completo, cedula, telefono, correo FROM clientes ORDER BY nombre_completo, id_cliente'
   );
-
   return { topClientes, resumenPorCliente, todosClientes };
 }
 

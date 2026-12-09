@@ -1,10 +1,28 @@
 const asyncHandler = require('../utils/asyncHandler');
 const service = require('../services/arreglo.service');
+const repo = require('../repositories/arreglo.repository');
+const {paginado,leerPagina,buscar}=require('../utils/paginacion');
+const {fecha:fechaValida}=require('../utils/ventas');
 
 const getAll = asyncHandler(async (req, res) => {
   const { id_estado, id_cliente, fecha_entrega, q } = req.query;
   const user = req.usuario;
   const full = user.nombre_rol === 'Superadministrador' || user.permisos.some(p => ['arreglos:ver', 'clientes:ver'].includes(p));
+  if (paginado(req.query)) {
+    if (!full) return res.status(403).json({error:'No tienes acceso al listado de arreglos'});
+    const {estado='all',id_cliente:cliente,fecha,vista,desde,hasta,id_arreglo:exacto,conSaldo}=req.query;
+    const clienteVista= ['historial','activos-cliente','resumen-cliente'].includes(vista);
+    if (clienteVista && !cliente || [desde,hasta].some(d=>d!==undefined&&!fechaValida(d))
+      || desde && hasta && desde>hasta || exacto!==undefined && (typeof exacto!=='string'||! /^-?[1-9]\d{0,9}$/.test(exacto))
+      || conSaldo!==undefined && conSaldo!=='1'
+      || !clienteVista && [desde,hasta,exacto,conSaldo].some(v=>v!==undefined)) return res.status(400).json({error:'Filtros inválidos'});
+    if (!['all','pendiente','en_proceso','listo','entregado','dado_de_baja'].includes(estado)
+        || cliente!==undefined&&(typeof cliente!=='string'||!/^[1-9]\d{0,9}$/.test(cliente))
+        || fecha!==undefined&&!fechaValida(fecha)) return res.status(400).json({error:'Filtros inválidos'});
+    const response=await repo.consultarPagina(leerPagina(req.query),{q:buscar(req.query.q),fecha,estado,cliente,vista,desde,hasta,exacto,conSaldo});
+    return res.set('Cache-Control','no-store').json(response);
+  }
+
   if (req.query.vista === 'tablero') {
     if (!(user.nombre_rol === 'Superadministrador' || user.permisos.includes('dashboard:ver'))) {
       return res.status(403).json({error:'No tienes acceso al tablero'});

@@ -1,3 +1,4 @@
+const {metadatos,desplazamiento}=require('../utils/paginacion');
 const {estadoPedidoSQL}=require('../utils/estado-pedido');
 const pool = require('../config/db');
 
@@ -51,13 +52,15 @@ async function consultar(filtros) {
       COUNT(CASE WHEN tipo='pedido' THEN 1 END) pedidos,
       COUNT(CASE WHEN revisar=1 THEN 1 END) revisar,
       CAST(COALESCE(SUM(CASE WHEN revisar=1 THEN saldo ELSE 0 END),0) AS CHAR) totalRevisar` + fuente,params);
-    const pagina=Math.min(filtros.pagina,Math.max(1,Math.ceil(Number(resumen.cantidad)/PAGE_SIZE)));
+    const solicitud={pagina:filtros.pagina,porPagina:filtros.porPagina??PAGE_SIZE};
+    const total=Number(resumen.cantidad);
     const [items]=await db.execute(`SELECT tipo,CAST(id AS CHAR) id,CAST(numero AS CHAR) numero,clienteId,cliente,detalle,estado,
       DATE_FORMAT(fecha,'%Y-%m-%d') fecha,CAST(saldo AS CHAR) saldo,revisar` + fuente +
       ' ORDER BY revisar ASC, saldo DESC, fecha ASC, tipo ASC, id ASC LIMIT ? OFFSET ?',
-      [...params,PAGE_SIZE,(pagina-1)*PAGE_SIZE]);
+      [...params,solicitud.porPagina,desplazamiento(total,solicitud)]);
     await db.commit();
-    return {resumen,pagina,pageSize:PAGE_SIZE,items};
+    const paginacion=metadatos(total,solicitud,items.length);
+    return {resumen,pagina:paginacion.paginaActual,pageSize:solicitud.porPagina,items,paginacion};
   }catch(e){await db.rollback();throw e;}
   finally{db.release();}
 }

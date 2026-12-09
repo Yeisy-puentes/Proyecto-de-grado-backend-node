@@ -26,19 +26,19 @@ async function getResumen(rango) {
   return { desde, hasta, agrupacion, ...(await repo.getResumenGeneral(desde, hasta, agrupacion)) };
 }
 
-async function getIngresos(rango) {
+async function getIngresos(rango, detalle) {
   const { desde, hasta, agrupacion } = resolverRango(rango);
-  return { desde, hasta, agrupacion, ...(await repo.getIngresos(desde, hasta, agrupacion)) };
+  return { desde, hasta, agrupacion, ...(await repo.getIngresos(desde, hasta, agrupacion, detalle)) };
 }
 
-async function getArreglos(rango) {
+async function getArreglos(rango, detalle) {
   const { desde, hasta, agrupacion } = resolverRango(rango);
-  return { desde, hasta, agrupacion, ...(await repo.getArreglosReporte(desde, hasta, agrupacion)) };
+  return { desde, hasta, agrupacion, ...(await repo.getArreglosReporte(desde, hasta, agrupacion, detalle)) };
 }
 
-async function getClientes(rango) {
+async function getClientes(rango, detalle, incluirDirectorio = false) {
   const { desde, hasta } = resolverRango(rango);
-  return { desde, hasta, ...(await repo.getClientesReporte(desde, hasta)) };
+  return { desde, hasta, ...(await repo.getClientesReporte(desde, hasta, detalle, incluirDirectorio)) };
 }
 
 async function getProductos(rango) {
@@ -62,7 +62,9 @@ async function getDatosPorTipo(tipo, rango) {
     err.status = 400;
     throw err;
   }
-  const obtenedores = { resumen: getResumen, ingresos: getIngresos, arreglos: getArreglos, clientes: getClientes, productos: getProductos };
+  // El directorio completo se conserva solo en las exportaciones de Clientes.
+  const obtenedores = { resumen: getResumen, ingresos: getIngresos, arreglos: getArreglos,
+    clientes: rango => getClientes(rango, undefined, true), productos: getProductos };
   return obtenedores[tipo](rango);
 }
 

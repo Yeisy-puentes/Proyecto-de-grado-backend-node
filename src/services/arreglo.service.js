@@ -167,8 +167,9 @@ async function update(id, data) {
   if (actual.nombre_estado === 'Dado de baja') throw badRequest('El arreglo ya está dado de baja.');
   const id_estado = data.id_estado ? await resolverIdEstado(data.id_estado) : actual.id_estado;
 
-  if (data.valor !== undefined && data.valor !== null && (!Number.isFinite(Number(data.valor)) || Number(data.valor) < Number(actual.pagado))) {
-    throw badRequest('El costo no puede ser menor al valor pagado.');
+  // Clientes anteriores pueden seguir enviando el valor sin cambios.
+  if (data.valor != null && (actual.valor == null || Number(data.valor) !== Number(actual.valor))) {
+    throw badRequest('Para cambiar el valor usa la acción Editar precio.');
   }
 
   const {fecha_ingreso, hora_ingreso} = actual;
@@ -189,7 +190,6 @@ async function update(id, data) {
     hora_ingreso,
     fecha_entrega,
     hora_entrega,
-    valor: data.valor ?? actual.valor,
     id_cliente: data.id_cliente ?? actual.id_cliente,
     id_estado,
     nombre_estado: (await estadoRepo.findById(id_estado))?.nombre_estado,

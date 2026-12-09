@@ -2,16 +2,31 @@ const {Router}=require('express');
 const pool=require('../config/db');
 const {moduleAccess}=require('../middlewares/auth.middleware');
 const {id,texto,talla,money,assert,trans}=require('../utils/ventas');
+const {paginado,leerPagina,metadatos,desplazamiento,buscar,comoLike}=require('../utils/paginacion');
 const router=Router();
 router.use(moduleAccess(['productos:ver'],['productos:gestionar']));
 router.param('id',(req,res,next,n)=>id(n)?next():res.status(400).json({error:'Producto inválido'}));
 router.get('/',async(req,res,next)=>{
  try{
-  const [productos]=await pool.execute('SELECT CAST(id_producto AS CHAR) id,referencia,nombre,descripcion,precio,activo FROM catalogo_productos ORDER BY nombre,id_producto');
-  const [stock]=await pool.execute('SELECT CAST(id_producto AS CHAR) id,talla,cantidad FROM inventario_productos ORDER BY talla');
+  const solicitud=paginado(req.query)?leerPagina(req.query):null;
+  const condiciones=[], params=[];
+  if(solicitud){
+   const q=buscar(req.query.buscar);
+   if(req.query.incluirRetirados!==undefined&&!['0','1'].includes(req.query.incluirRetirados))
+    return res.status(400).json({error:'Filtro de productos inválido'});
+   if(req.query.incluirRetirados!=='1')condiciones.push('activo=1');
+   if(q){condiciones.push("CONCAT_WS(' ',nombre,referencia) LIKE ? ESCAPE '='");params.push(comoLike(q));}
+  }
+  const where=condiciones.length?' WHERE '+condiciones.join(' AND '):'';
+  const [[r]]=solicitud?await pool.query('SELECT COUNT(*) total FROM catalogo_productos'+where,params):[[{total:0}]];
+  const total=Number(r.total);
+  const [productos]=await pool.query('SELECT CAST(id_producto AS CHAR) id,referencia,nombre,descripcion,precio,activo FROM catalogo_productos'+where+' ORDER BY nombre,id_producto'+(solicitud?' LIMIT ? OFFSET ?':''),
+   solicitud?[...params,solicitud.porPagina,desplazamiento(total,solicitud)]:params);
+  const [stock]=productos.length?await pool.query('SELECT CAST(id_producto AS CHAR) id,talla,cantidad FROM inventario_productos WHERE id_producto IN (?) ORDER BY talla',[productos.map(p=>p.id)]):[[]];
   const porProducto=new Map();
   for(const {id,...fila} of stock){const p=porProducto.get(id)||[];p.push(fila);porProducto.set(id,p);}
-  res.set('Cache-Control','no-store').json(productos.map(p=>({...p,stock:porProducto.get(p.id)||[]})));
+  const items=productos.map(p=>({...p,stock:porProducto.get(p.id)||[]}));
+  res.set('Cache-Control','no-store').json(solicitud?{items,paginacion:metadatos(total,solicitud,items.length)}:items);
  }catch(e){next(e);}
 });
 const datos=v=>[v.referencia.trim(),v.nombre.trim(),v.descripcion.trim()||null,v.precio];
