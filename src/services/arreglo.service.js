@@ -99,6 +99,13 @@ function validarFechaEntrega(fecha) {
 }
 
 async function create(data) {
+  if(data.cliente_operacion!=null){
+    if(!data.id_usuario||typeof data.cliente_operacion!=='string'||!/^[0-9a-f]{32}$/.test(data.cliente_operacion))
+      throw badRequest('Referencia local del cliente inválida.');
+    const [[r]]=await pool.execute('SELECT cliente FROM operaciones_creacion_cliente WHERE usuario=? AND operacion=?',[data.id_usuario,data.cliente_operacion]);
+    if(!r?.cliente)throw Object.assign(new Error('Primero confirma el registro del cliente.'),{status:409});
+    data={...data,id_cliente:r.cliente};
+  }
   const requeridos = ['valor', 'id_cliente'];
   const faltante = requeridos.find((campo) => !data[campo] && data[campo] !== 0);
   if (faltante) throw badRequest(`${faltante} es requerido`);

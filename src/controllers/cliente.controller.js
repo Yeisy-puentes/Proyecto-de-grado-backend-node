@@ -22,7 +22,7 @@ const getById = asyncHandler(async (req, res) => {
 });
 
 const create = asyncHandler(async (req, res) => {
-  const item = await service.create(req.body);
+  const item = await service.create(req.body, req.usuario.sub);
   res.status(201).json(item);
 });
 

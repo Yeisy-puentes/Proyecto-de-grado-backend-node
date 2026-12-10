@@ -119,10 +119,12 @@ async function tipoExiste(c,t){const [[r]]=await c.execute('SELECT id_tipo_pago 
 // Las ventas nuevas se registran en un documento, con control de stock.
 router.post('/clientes/:cliente',(_req,res)=>res.status(410).json({error:'Registra la venta en Compras con su factura o remisión'}));
 router.post('/clientes/:cliente/:pedido/movimientos',async(req,res,next)=>{
- const {accion,monto='0',metodo,operacion,saldo_esperado,fecha_pago_local}=req.body||{};const amount=money(monto);
+ const {accion,monto='0',metodo,operacion,saldo_esperado,fecha_pago_local,estado_esperado,hora_entrega_local}=req.body||{};const amount=money(monto);
  const esperado=saldo_esperado==null?undefined:money(saldo_esperado);
- if(esperado===null || fecha_pago_local!=null&&(accion!=='abono'||!day(fecha_pago_local)||
-   fecha_pago_local>new Date(Date.now()-18000000).toISOString().slice(0,10))) return invalid(res);
+ if(estado_esperado!=null&&(typeof estado_esperado!=='string'||estado_esperado.length>32))return invalid(res);
+ if(esperado===null || fecha_pago_local!=null&&(!['abono','entrega'].includes(accion)||!day(fecha_pago_local)||
+   fecha_pago_local>new Date(Date.now()-18000000).toISOString().slice(0,10)) ||
+   hora_entrega_local!=null&&(accion!=='entrega'||!fecha_pago_local||!time(hora_entrega_local))) return invalid(res);
  if(typeof accion!=='string'||!Object.hasOwn(transiciones,accion)||amount===null||!key(operacion)||(amount>0n&&!id(metodo))||(accion==='abono'&&amount===0n)||(['listo','confeccion'].includes(accion)&&amount!==0n))return invalid(res);
  return transaction(res,next,async c=>{
   const [[p]]=await c.execute(`SELECT ${estadoSQL} estado_original,p.valor,p.descuento,p.saldo_verificable,
@@ -131,6 +133,7 @@ router.post('/clientes/:cliente/:pedido/movimientos',async(req,res,next)=>{
   if(!p)return error(404,'Pedido no encontrado');
   const [[anterior]]=await c.execute('SELECT id_pedido FROM pedidos_producto_movimientos WHERE id_pedido=? AND operacion=?',[req.params.pedido,operacion]);
   if(anterior)return result(200,{ok:true});
+  if(estado_esperado!=null&&estado_esperado!==p.estado_original)return error(409,'El estado del pedido cambió. Revisa el movimiento antes de registrarlo');
   if(!transiciones[accion].includes(p.estado_original))return error(409,'El estado del pedido ya cambió');
   const [[paid]]=await c.execute('SELECT CAST(COALESCE(SUM(monto),0) AS CHAR) pagado FROM pagos_pedido_producto WHERE id_pedido=?',[req.params.pedido]);
   const saldo=saldoPedido(p,money(paid.pagado));
@@ -143,7 +146,7 @@ router.post('/clientes/:cliente/:pedido/movimientos',async(req,res,next)=>{
   }
   if(accion==='confeccion')await c.execute("UPDATE pedidos_producto SET estado_original='En confección' WHERE id_pedido=?",[req.params.pedido]);
   if(accion==='listo')await c.execute("UPDATE pedidos_producto SET estado_original='Listo' WHERE id_pedido=?",[req.params.pedido]);
-  if(accion==='entrega')await c.execute("UPDATE pedidos_producto SET estado_original='Entregado',fecha_entrega=DATE(CONVERT_TZ(UTC_TIMESTAMP(),'+00:00','-05:00')),hora_entrega=TIME(CONVERT_TZ(UTC_TIMESTAMP(),'+00:00','-05:00')) WHERE id_pedido=?",[req.params.pedido]);
+  if(accion==='entrega')await c.execute("UPDATE pedidos_producto SET estado_original='Entregado',fecha_entrega=COALESCE(?,DATE(CONVERT_TZ(UTC_TIMESTAMP(),'+00:00','-05:00'))),hora_entrega=COALESCE(?,TIME(CONVERT_TZ(UTC_TIMESTAMP(),'+00:00','-05:00'))) WHERE id_pedido=?",[fecha_pago_local??null,hora_entrega_local??null,req.params.pedido]);
   await c.execute('INSERT INTO pedidos_producto_movimientos(id_pedido,operacion) VALUES(?,?)',[req.params.pedido,operacion]);
   const r=result(201,{ok:true});
   if(accion==='listo'){
