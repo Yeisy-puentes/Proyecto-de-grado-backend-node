@@ -53,14 +53,14 @@ async function crearUnaVez(data,{usuario,operacion,huella}){
   finally{conn.release();}
 }
 
-async function update(id, { nombre_completo, cedula, correo, telefono, direccion }) {
-  await pool.query(
+async function update(id, { nombre_completo, cedula, correo, telefono, direccion }, db=pool) {
+  await db.query(
     `UPDATE clientes
-     SET nombre_completo = ?, cedula = ?, correo = ?, telefono = ?, direccion = ?
+     SET nombre_completo = ?, cedula = ?, correo = ?, telefono = ?, direccion = ?, modificado_en = CURRENT_TIMESTAMP(6)
      WHERE id_cliente = ?`,
     [nombre_completo, cedula, correo, telefono, direccion, id]
   );
-  return findById(id);
+  return findById(id,db);
 }
 
 async function remove(id) {

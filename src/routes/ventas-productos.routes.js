@@ -1,3 +1,4 @@
+const {clienteDeOperacion,medidaDeOperacion}=require('../utils/operaciones-offline');
 const {estadoPedidoSQL}=require('../utils/estado-pedido');
 const {Router}=require('express');
 const {createHash}=require('node:crypto');
@@ -12,7 +13,8 @@ const numero=x=>texto(x,64)?x.trim().toUpperCase():null;
 const importeMaximo=99999999999999n;
 const clavePrecio=x=>x==null?null:money(x);
 const key=x=>typeof x==='string'&&/^[0-9a-f]{32}$/.test(x);
-router.param('cliente',(req,res,next,n)=>id(n)&&Number(n)<=2147483647?next():res.status(400).json({error:'Cliente inválido'}));
+const refLocal=x=>typeof x==='string'&&/^local-[0-9a-f]{32}$/.test(x);
+router.param('cliente',(req,res,next,n)=>id(n)&&Number(n)<=2147483647||req.method==='POST'&&/^\/clientes\/local-[0-9a-f]{32}$/.test(req.path)&&refLocal(n)?next():res.status(400).json({error:'Cliente inválido'}));
 router.use((req,res,next)=>{res.set('Cache-Control','no-store');next();});
 router.get('/catalogo',async(req,res,next)=>{
  try{
@@ -67,16 +69,16 @@ router.post('/clientes/:cliente',(req,res,next)=>{
   return res.status(400).json({error:'Ingresa un abono válido y selecciona el método de pago.'});
  if(!tipo(doc)|| (observaciones!=null && (typeof observaciones!=='string'||observaciones.length>1000)) ||!fecha(dia)||dia>hoy()||!key(operacion)||!Array.isArray(lineas)||lineas.length<1||lineas.length>30||
   lineas.some(l=>!l||!id(l.producto)||!Number.isInteger(l.cantidad)||l.cantidad<1||l.cantidad>999||!['talla','a_medida'].includes(l.modalidad)||
-   (l.modalidad==='talla'?!talla(l.talla):!id(l.medida)||!fecha(l.prevista)||l.prevista<dia||typeof l.hora!=='string'||!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(l.hora))))
+   (l.modalidad==='talla'?!talla(l.talla):(!id(l.medida)&&!refLocal(l.medida))||!fecha(l.prevista)||l.prevista<dia||typeof l.hora!=='string'||!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(l.hora))))
   return res.status(400).json({error:'Revisa el documento, cantidades, tallas y medidas del pedido'});
  if(lineas.some(l=>l.observaciones!=null &&
    (typeof l.observaciones!=='string'||l.observaciones.length>1000||l.modalidad!=='a_medida'&&l.observaciones.trim())))
   return res.status(400).json({error:'Las observaciones solo se admiten en productos por confeccionar y deben tener máximo 1.000 caracteres.'});
  if(lineas.some(l=>money(l.descuento??'0')===null||l.precioEsperado!=null&&clavePrecio(l.precioEsperado)===null))
   return res.status(400).json({error:'Revisa el descuento y el precio unitario de cada producto.'});
- const cId=req.params.cliente, notaAnterior=observaciones?.trim()||null;
+ const refCliente=req.params.cliente, notaAnterior=observaciones?.trim()||null;
  const notaProducto=l=>l.modalidad==='a_medida'?(l.observaciones?.trim()||null):null;
- const huella=createHash('sha256').update(JSON.stringify([cId,doc,dia,notaAnterior,lineas.map(l=>[
+ const huella=createHash('sha256').update(JSON.stringify([refCliente,doc,dia,notaAnterior,lineas.map(l=>[
   l.producto,l.cantidad,l.modalidad,
   ...(l.modalidad==='talla'?[talla(l.talla)]:[l.medida,l.prevista,l.hora]),
   ...(notaProducto(l)?[notaProducto(l)]:[]),
@@ -84,6 +86,7 @@ router.post('/clientes/:cliente',(req,res,next)=>{
     [{descuento:decimal(money(l.descuento??'0')),precio:clavePrecio(l.precioEsperado)?.toString()??null}]:[])
  ]),...(cobrado>0n?[{abono:decimal(cobrado),metodo:abono.metodo}]:[])])).digest('hex');
  return trans(pool,res,next,async c=>{
+  const cId=refLocal(refCliente)?await clienteDeOperacion(c,req.usuario.sub,refCliente):refCliente;
   const [[cliente]]=await c.execute('SELECT id_cliente FROM clientes WHERE id_cliente=? FOR UPDATE',[cId]);assert(cliente,404,'Cliente no encontrado');
   const [[reintento]]=await c.execute('SELECT CAST(id_documento AS CHAR) id,id_cliente,tipo,numero,huella_operacion FROM venta_documentos WHERE operacion=?',[operacion]);
   if(reintento){assert(String(reintento.id_cliente)===cId&&reintento.tipo===doc&&reintento.huella_operacion===huella,409,'La operación ya se usó con otros datos');return [200,{id:reintento.id,numero:reintento.numero}];}
@@ -115,8 +118,9 @@ router.post('/clientes/:cliente',(req,res,next)=>{
   let porAplicar=cobrado;
   for(const {l,p,total,descuento} of partidas){
    const medida=l.modalidad==='a_medida', pres=medida?'Sobre medidas':talla(l.talla);
+   const medidaId=medida?(refLocal(l.medida)?await medidaDeOperacion(c,req.usuario.sub,l.medida,cId):l.medida):null;
    if(medida){
-    const [[r]]=await c.execute('SELECT id_medida FROM medidas_cliente WHERE id_medida=? AND id_cliente=?',[l.medida,cId]);
+    const [[r]]=await c.execute('SELECT id_medida FROM medidas_cliente WHERE id_medida=? AND id_cliente=?',[medidaId,cId]);
     assert(r,400,'Las medidas seleccionadas deben pertenecer a este cliente');
    } else {
     const [r]=await c.execute('UPDATE inventario_productos SET cantidad=cantidad-? WHERE id_producto=? AND talla=? AND cantidad>=?',[l.cantidad,l.producto,pres,l.cantidad]);
@@ -127,7 +131,7 @@ router.post('/clientes/:cliente',(req,res,next)=>{
    const [pedido]=await c.execute(`INSERT INTO pedidos_producto
     (id_cliente,id_producto,id_documento,referencia_original,producto_original,talla,cantidad,precio_unitario,valor,descuento,fecha_ingreso,fecha_prevista,hora_prevista,estado_original,modalidad,id_medida,observaciones,numero_operativo)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'Pendiente',?,?,?,?)`,
-    [cId,l.producto,d.insertId,p.referencia,p.nombre,pres,l.cantidad,p.precio,decimal(total),decimal(descuento),dia,medida?l.prevista:dia,medida?l.hora:null,l.modalidad,medida?l.medida:null,notaProducto(l),numeroPedido]);
+    [cId,l.producto,d.insertId,p.referencia,p.nombre,pres,l.cantidad,p.precio,decimal(total),decimal(descuento),dia,medida?l.prevista:dia,medida?l.hora:null,l.modalidad,medidaId,notaProducto(l),numeroPedido]);
    // Un abono de la venta se reparte por orden de los productos, sin superar el neto de cada uno.
    const disponible=total-descuento, asignado=porAplicar<disponible?porAplicar:disponible;
    if(asignado>0n){
