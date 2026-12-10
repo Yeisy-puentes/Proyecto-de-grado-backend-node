@@ -1,3 +1,4 @@
+const {createHash} = require('node:crypto');
 const pool = require('../config/db');
 const repo = require('../repositories/arreglo.repository');
 const pagosRepo = require('../repositories/pagos.repository');
@@ -10,8 +11,8 @@ const relojRecepcion = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'America/Bogota', year: 'numeric', month: '2-digit', day: '2-digit',
   hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
 });
-function recepcionActual() {
-  const { year,month,day,hour,minute,second } = Object.fromEntries(relojRecepcion.formatToParts(new Date()).map(p => [p.type,p.value]));
+function recepcionActual(instante = new Date()) {
+  const { year,month,day,hour,minute,second } = Object.fromEntries(relojRecepcion.formatToParts(instante).map(p => [p.type,p.value]));
   return {fecha_ingreso: year+'-'+month+'-'+day, hora_ingreso: hour+':'+minute+':'+second};
 }
 
@@ -103,8 +104,20 @@ async function create(data) {
   if (faltante) throw badRequest(`${faltante} es requerido`);
   if (Number(data.valor) < 0) throw badRequest('valor debe ser mayor o igual a 0');
 
+  const operacion = data.operacion ?? null;
+  const registrado = data.registrado_local ?? null;
+  if ((operacion !== null && (!data.id_usuario || typeof operacion !== 'string' || !/^[0-9a-f]{32}$/.test(operacion))) ||
+      (registrado !== null && (!operacion || typeof registrado !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(registrado) || !Number.isFinite(Date.parse(registrado))))) {
+    throw badRequest('Identificador o fecha del registro local inválido.');
+  }
+  const huella = operacion && createHash('sha256').update(JSON.stringify([
+    data.descripcion ?? null, data.fecha_entrega, data.hora_entrega, data.valor, data.id_cliente, data.id_estado ?? null,
+    data.abono_inicial?.monto ?? null, data.abono_inicial?.id_tipo_pago ?? null, registrado,
+  ])).digest('hex');
   const fecha_entrega = validarFechaEntrega(data.fecha_entrega);
-  const {fecha_ingreso, hora_ingreso} = recepcionActual();
+  if (registrado && Date.parse(registrado)>Date.now()+120000) throw badRequest('Revisa la fecha y hora del equipo.');
+  const {fecha_ingreso, hora_ingreso} = recepcionActual(registrado ? new Date(registrado) : undefined);
   const hora_entrega = normalizarHora(data.hora_entrega, 'hora_entrega');
   if (!hora_entrega) throw badRequest('Ingresa la hora estimada de entrega.');
   if (fecha_entrega < fecha_ingreso) {
@@ -120,6 +133,17 @@ async function create(data) {
   let id;
   try {
     await conn.beginTransaction();
+    if (operacion) {
+      await conn.execute('INSERT INTO operaciones_creacion_arreglo(usuario,operacion,huella) VALUES(?,?,?) ON DUPLICATE KEY UPDATE operacion=operacion', [data.id_usuario,operacion,huella]);
+      const [[op]] = await conn.execute('SELECT huella,arreglo FROM operaciones_creacion_arreglo WHERE usuario=? AND operacion=? FOR UPDATE', [data.id_usuario,operacion]);
+      if (op.huella !== huella) throw Object.assign(new Error('El registro local ya se usó con datos diferentes.'),{status:409});
+      if (op.arreglo !== null) {
+        await conn.commit();
+        const previo = await repo.findById(op.arreglo);
+        if (!previo) throw Object.assign(new Error('El arreglo ya fue registrado y luego eliminado. No se volverá a crear.'),{status:409});
+        return previo;
+      }
+    }
     id = await repo.insert({
       descripcion: data.descripcion ?? null,
       fecha_ingreso,
@@ -132,6 +156,7 @@ async function create(data) {
       id_usuario: data.id_usuario ?? null,
     }, conn);
     if (abono) await pagosRepo.insert({ ...abono, id_arreglo: id }, conn);
+    if (operacion) await conn.execute('UPDATE operaciones_creacion_arreglo SET arreglo=? WHERE usuario=? AND operacion=?',[id,data.id_usuario,operacion]);
     await conn.commit();
   } catch (err) {
     await conn.rollback();
