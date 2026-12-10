@@ -115,6 +115,7 @@ async function create(data) {
 
   const operacion = data.operacion ?? null;
   const registrado = data.registrado_local ?? null;
+  if(data.reserva_numero!==undefined&&!operacion)throw badRequest('Falta la operación de la reserva.');
   if ((operacion !== null && (!data.id_usuario || typeof operacion !== 'string' || !/^[0-9a-f]{32}$/.test(operacion))) ||
       (registrado !== null && (!operacion || typeof registrado !== 'string' ||
       !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(registrado) || !Number.isFinite(Date.parse(registrado))))) {
@@ -123,6 +124,7 @@ async function create(data) {
   const huella = operacion && createHash('sha256').update(JSON.stringify([
     data.descripcion ?? null, data.fecha_entrega, data.hora_entrega, data.valor, data.id_cliente, data.id_estado ?? null,
     data.abono_inicial?.monto ?? null, data.abono_inicial?.id_tipo_pago ?? null, registrado,
+    ...(data.reserva_numero!==undefined?[data.reserva_numero]:[]),
   ])).digest('hex');
   const fecha_entrega = validarFechaEntrega(data.fecha_entrega);
   if (registrado && Date.parse(registrado)>Date.now()+120000) throw badRequest('Revisa la fecha y hora del equipo.');
@@ -163,6 +165,7 @@ async function create(data) {
       id_cliente: data.id_cliente,
       id_estado,
       id_usuario: data.id_usuario ?? null,
+      reserva_numero: data.reserva_numero,
     }, conn);
     if (abono) await pagosRepo.insert({ ...abono, id_arreglo: id }, conn);
     if (operacion) await conn.execute('UPDATE operaciones_creacion_arreglo SET arreglo=? WHERE usuario=? AND operacion=?',[id,data.id_usuario,operacion]);

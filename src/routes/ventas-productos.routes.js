@@ -7,7 +7,7 @@ const {id,texto,talla,money,decimal,fecha,hoy,assert,trans}=require('../utils/ve
 const router=Router();
 const {leerPagina,desplazamiento,metadatos}=require('../utils/paginacion');
 const {SALDO_VENTAS_CLIENTE,RESUMEN_SALDO_VENTAS_CLIENTE,resumirSaldoVentas}=require('../utils/saldo-ventas-cliente');
-const {siguienteNumeroTrabajo}=require('../utils/consecutivos-trabajo');
+const {numeroDeTrabajo,esReserva}=require('../utils/reservas-numeros-trabajo');
 const {tipoValido:tipo,bloquearTipo,asignarNumero}=require('../utils/series-documentos');
 const numero=x=>texto(x,64)?x.trim().toUpperCase():null;
 const importeMaximo=99999999999999n;
@@ -76,12 +76,16 @@ router.post('/clientes/:cliente',(req,res,next)=>{
   return res.status(400).json({error:'Las observaciones solo se admiten en productos por confeccionar y deben tener máximo 1.000 caracteres.'});
  if(lineas.some(l=>money(l.descuento??'0')===null||l.precioEsperado!=null&&clavePrecio(l.precioEsperado)===null))
   return res.status(400).json({error:'Revisa el descuento y el precio unitario de cada producto.'});
+ const conReserva=lineas.some(l=>l.reserva_numero!==undefined);
+ if(conReserva&&(!lineas.every(l=>esReserva(l.reserva_numero))||new Set(lineas.map(l=>l.reserva_numero.numero)).size!==lineas.length))
+  return res.status(400).json({error:'Faltan números definitivos distintos para los pedidos.'});
  const refCliente=req.params.cliente, notaAnterior=observaciones?.trim()||null;
  const notaProducto=l=>l.modalidad==='a_medida'?(l.observaciones?.trim()||null):null;
  const huella=createHash('sha256').update(JSON.stringify([refCliente,doc,dia,notaAnterior,lineas.map(l=>[
   l.producto,l.cantidad,l.modalidad,
   ...(l.modalidad==='talla'?[talla(l.talla)]:[l.medida,l.prevista,l.hora]),
   ...(notaProducto(l)?[notaProducto(l)]:[]),
+  ...(conReserva?[l.reserva_numero]:[]),
   ...((money(l.descuento??'0')>0n||l.precioEsperado!=null)?
     [{descuento:decimal(money(l.descuento??'0')),precio:clavePrecio(l.precioEsperado)?.toString()??null}]:[])
  ]),...(cobrado>0n?[{abono:decimal(cobrado),metodo:abono.metodo}]:[])])).digest('hex');
@@ -127,7 +131,7 @@ router.post('/clientes/:cliente',(req,res,next)=>{
     assert(r.affectedRows,409,'No hay existencias suficientes para '+p.nombre+' · '+pres);
     await c.execute('INSERT INTO inventario_movimientos(id_producto,talla,delta,motivo) VALUES(?,?,?,?)',[l.producto,pres,-l.cantidad,(doc==='factura'?'Factura ':'Remisión ')+n]);
    }
-   const numeroPedido=await siguienteNumeroTrabajo(c,'pedido');
+   const numeroPedido=await numeroDeTrabajo(c,'pedido',req.usuario.sub,l.reserva_numero);
    const [pedido]=await c.execute(`INSERT INTO pedidos_producto
     (id_cliente,id_producto,id_documento,referencia_original,producto_original,talla,cantidad,precio_unitario,valor,descuento,fecha_ingreso,fecha_prevista,hora_prevista,estado_original,modalidad,id_medida,observaciones,numero_operativo)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'Pendiente',?,?,?,?)`,

@@ -5,6 +5,18 @@ const pool=require('../config/db');
 const {PARTIDAS}=require('../repositories/por-cobrar.repository');
 const {estadoPedidoSQL}=require('../utils/estado-pedido');
 const router=Router();
+const {reservarNumeros}=require('../utils/reservas-numeros-trabajo');
+const {trans}=require('../utils/ventas');
+router.post('/numeros',(req,res,next)=>{
+ if(!fixtureEnabled())return res.sendStatus(404);
+ const tipo=req.body?.tipo,modulo=tipo==='arreglo'?'arreglos':tipo==='pedido'?'pedidos':null;
+ if(!modulo)return res.status(400).json({error:'Tipo de trabajo inválido.'});
+ if(req.usuario.nombre_rol!=='Superadministrador'&&!req.usuario.permisos?.includes(modulo+':gestionar'))return res.sendStatus(403);
+ const admin=['Administrador','Superadministrador'].includes(req.usuario.nombre_rol);
+ if(!admin&&req.body.cantidad>40)return res.status(403).json({error:'Solo un administrador puede ampliar ese límite.'});
+ res.set('Cache-Control','private, no-store');
+ return trans(pool,res,next,async c=>[200,await reservarNumeros(c,req.usuario.sub,req.body)]);
+});
 const maxRows=100000;
 const limit=' LIMIT '+(maxRows+1);
 const date=(column)=>"DATE_FORMAT("+column+",'%Y-%m-%d')";
