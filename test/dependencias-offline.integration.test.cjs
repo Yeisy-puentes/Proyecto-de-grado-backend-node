@@ -32,8 +32,7 @@ try{
  r=await call('PUT','/clientes/'+id,ed,token);assert.equal(r.status,200,await r.clone().text());
  r=await call('PUT','/clientes/'+id,ed,token);assert.equal(r.status,200,await r.clone().text());
  assert.equal((await call('PUT','/clientes/'+id,{...ed,nombre_completo:'Cambio de otra sesión',operacion:key()},token)).status,409);
- 
+
 
 }finally{await new Promise(resolve=>server.close(resolve));}
 });
-
