@@ -1,4 +1,5 @@
 // Prototype: allow only the dedicated synthetic fixture, never a deployed database.
+const {manifest,readManifest,diff}=require('../utils/revision-copia-operativa');
 const {Router}=require('express');
 const pool=require('../config/db');
 const {PARTIDAS}=require('../repositories/por-cobrar.repository');
@@ -17,9 +18,10 @@ function scope(u){
   return {contacts:has('clientes'),repairs:has('clientes')||has('arreglos'),orders:has('pedidos'),
     products:has('productos'),agenda:has('agenda'),dashboard:has('dashboard'),reports:has('informes')};
 }
-async function exportOperational(db,access){
+async function exportOperational(db,access,only=null){
  const snapshot={version:2,at:Date.now(),access};
  async function get(key,sql){
+  if(only!==null&&!only.has(key))return;
   const [rows]=await db.query(sql+limit);
   if(rows.length>maxRows)throw Object.assign(new Error('La copia supera el límite de esta versión de prueba.'),{status:413});
   snapshot[key]=rows;
@@ -106,8 +108,14 @@ router.get('/',async(req,res,next)=>{
   db=await pool.getConnection();
   await db.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
   await db.query('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY');
-  const data=await exportOperational(db,access);
-  const body=JSON.stringify(data);
+  const [revisions]=await db.query('SELECT fuente,CAST(revision AS CHAR) revision,epoca FROM copia_operativa_revision');
+  const current=manifest(revisions,access,req.usuario);
+  const changed=diff(current,readManifest(req.get('X-Interfajas-Copia')));
+  const data=await exportOperational(db,access,changed);
+  const tables=Object.keys(data).filter(k=>Array.isArray(data[k]));
+  const expected=changed??new Set(Object.keys(current.tables));
+  if(tables.length!==expected.size||tables.some(k=>!expected.has(k)))throw new Error('Los datos exportados no coinciden con el manifiesto.');
+  const body=JSON.stringify({...data,manifest:current,partial:changed!==null});
   if(Buffer.byteLength(body)>48*1024*1024)throw Object.assign(new Error('La copia excede 48 MB en esta versión de prueba.'),{status:413});
   await db.commit();
   res.set('Cache-Control','private, no-store').type('application/json').send(body);
