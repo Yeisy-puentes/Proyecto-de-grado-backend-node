@@ -111,6 +111,11 @@ async function exportOperational(db,access,only=null){
  }
  return snapshot;
 }
+router.get('/cifrado',(req,res)=>{
+ if(!fixtureEnabled())return res.sendStatus(404);
+ if(!Object.values(scope(req.usuario)).some(Boolean))return res.sendStatus(403);
+ return res.set('Cache-Control','private, no-store').json({cifrado:true});
+});
 router.get('/',async(req,res,next)=>{
  if(!fixtureEnabled())return res.sendStatus(404);
  const access=scope(req.usuario);
