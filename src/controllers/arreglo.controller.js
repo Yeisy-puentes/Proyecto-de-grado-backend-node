@@ -78,8 +78,12 @@ const remove = asyncHandler(async (req, res) => {
   res.status(204).send();
 });
 
+const avanzarEstado = asyncHandler(async (req,res)=>{
+  res.json(await service.avanzarEstado(req.params.id,req.body,req.usuario.sub));
+});
+
 const notificar = asyncHandler(async (req, res) => {
   res.json(await service.notificarListo(req.params.id));
 });
 
-module.exports = { getAll, getById, create, update, remove, notificar };
+module.exports = { getAll, getById, create, update, remove, notificar, avanzarEstado };
