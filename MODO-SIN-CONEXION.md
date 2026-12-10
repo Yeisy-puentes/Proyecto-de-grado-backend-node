@@ -11,3 +11,15 @@ Validar siempre en una base de pruebas antes de publicar. No borrar la tabla de 
 Para altas de clientes offline, aplicar también `sql/migracion_sin_conexion_clientes.sql`. La creación y su comprobante se guardan en una misma transacción; se verifica la cédula/correo y un reintento con el mismo identificador no vuelve a crear la ficha. Esto no modifica el módulo de cuentas de acceso.
 
 Aplicar `sql/migracion_revision_copia_operativa.sql` en la base sintética. Las revisiones se actualizan dentro de las transacciones de los datos y se comparan por proyección autorizada. Si se restaura la base o se hace una importación que salte los disparadores, rotar la época del registro para invalidar copias anteriores. Ensayar carga y contención antes de habilitar para datos reales.
+
+## Diseño acordado para el cifrado (pendiente de implementación)
+
+- **Desbloqueo local:** cada cuenta abre solo su copia en un equipo previamente habilitado en línea, con su contraseña de Interfajas. Usar una clave aleatoria por cuenta y equipo, protegida por una clave derivada de la contraseña. No persistir la contraseña ni la clave de datos abierta. Cifrar toda la copia operativa, las respuestas persistidas y la cola privada; no copiar credenciales de otras cuentas.
+- **Sincronización propia:** al reconectar, el titular puede iniciar sesión y sincronizar sus cambios sin pasar por un superadministrador. El servidor verifica nuevamente la identidad y los permisos del autor.
+- **Sincronización delegada:** solo el rol vigente `Superadministrador`, con autenticación en línea reciente y desde el equipo habilitado, puede remitir la cola cifrada de otra cuenta. El servidor comprueba el rol antes de aceptar o descifrar. El superadministrador no recibe la clave privada del servidor ni obtiene acceso a la copia local ajena. Usar una clave pública del servidor para sellar cada operación y una credencial de firma registrada por cuenta y equipo para verificar su autoría; cifrar no sustituye autenticar el origen.
+- **Aplicación:** validar la firma, el equipo, la cuenta de origen y sus permisos vigentes por operación. Usar las mismas reglas de negocio que en línea, sin elevar permisos al rol de quien remite. Conservar dependencias, consecutivos y claves de idempotencia; auditar por separado el autor y el remitente. No descartar operaciones rechazadas, en conflicto o aún no confirmadas.
+- **Recuperación y salida a producción:** no borrar una cola anterior al instalar la actualización, cerrar sesión o restablecer una contraseña. Migrar solo después de comprobar que la nueva copia y sus pendientes se pueden recuperar. No habilitar los endpoints de copia o delegación en producción hasta verificar reinicio sin red, aislamiento entre cuentas, rechazo de roles no autorizados, revocación, reintentos, cambio de contraseña y ausencia de datos operativos en claro en los almacenes del navegador.
+
+### Componentes disponibles en la rama de desarrollo
+
+La biblioteca ya genera y verifica sobres firmados y cifrados, y valida el rol del remitente delegado. Aún no está conectada al almacenamiento de la PWA ni a una ruta de recepción: la activación en producción sigue bloqueada.
