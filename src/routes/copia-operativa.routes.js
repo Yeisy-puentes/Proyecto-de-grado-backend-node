@@ -1,6 +1,7 @@
 // Prototype: allow only the dedicated synthetic fixture, never a deployed database.
 const {Router}=require('express');
 const pool=require('../config/db');
+const {PARTIDAS}=require('../repositories/por-cobrar.repository');
 const {estadoPedidoSQL}=require('../utils/estado-pedido');
 const router=Router();
 const maxRows=100000;
@@ -14,16 +15,16 @@ function fixtureEnabled(env=process.env){
 function scope(u){
   const has=name=>u.nombre_rol==='Superadministrador'||u.permisos.includes(name+':ver');
   return {contacts:has('clientes'),repairs:has('clientes')||has('arreglos'),orders:has('pedidos'),
-    products:has('productos'),agenda:has('agenda'),dashboard:has('dashboard')};
+    products:has('productos'),agenda:has('agenda'),dashboard:has('dashboard'),reports:has('informes')};
 }
 async function exportOperational(db,access){
- const snapshot={version:1,at:Date.now(),access};
+ const snapshot={version:2,at:Date.now(),access};
  async function get(key,sql){
   const [rows]=await db.query(sql+limit);
   if(rows.length>maxRows)throw Object.assign(new Error('La copia supera el límite de esta versión de prueba.'),{status:413});
   snapshot[key]=rows;
  }
- const {contacts,repairs,orders,products,agenda,dashboard}=access;
+ const {contacts,repairs,orders,products,agenda,dashboard,reports}=access;
  if(contacts||repairs)await get('clients',`SELECT id_cliente,nombre_completo,cedula,telefono
   ${contacts?',correo,direccion,UNIX_TIMESTAMP(modificado_en)*1000000 modificacion_us':''}
   FROM clientes ORDER BY ${contacts?'modificado_en DESC,':''}id_cliente DESC`);
@@ -76,6 +77,24 @@ async function exportOperational(db,access){
  if(repairs||agenda)await get('states','SELECT id_estado,nombre_estado,orden FROM estados ORDER BY orden');
  if(agenda)await get('reminders',`SELECT id_recordatorio,titulo,descripcion,${date('fecha')} fecha,hora,color
   FROM recordatorios ORDER BY fecha,hora,id_recordatorio`);
+ if(reports){
+  if(!repairs){
+   await get('reportRepairs',`SELECT a.id_arreglo,a.id_cliente,c.nombre_completo,a.descripcion,e.nombre_estado,
+    ${textId('COALESCE(a.numero_operativo,a.referencia_anterior,a.id_arreglo)')} numero_visible,
+    ${date('a.fecha_ingreso')} fecha_ingreso,${date('a.fecha_entrega')} fecha_entrega,a.valor,
+    COALESCE(pg.pagado,0) pagado,IF(a.saldo_verificable AND a.valor>=COALESCE(pg.pagado,0),a.valor-COALESCE(pg.pagado,0),NULL) saldo_pendiente
+    FROM arreglos a JOIN clientes c USING(id_cliente) JOIN estados e USING(id_estado)
+    LEFT JOIN (SELECT id_arreglo,SUM(monto) pagado FROM pagos GROUP BY id_arreglo) pg USING(id_arreglo) ORDER BY a.id_arreglo DESC`);
+   await get('reportPayments',`SELECT pg.id_pago,pg.monto,${date('pg.fecha_pago')} fecha_pago,pg.id_arreglo,
+    COALESCE(tp.tipo_pago,'Sin método registrado') tipo_pago FROM pagos pg LEFT JOIN tipo_pago tp USING(id_tipo_pago) ORDER BY pg.id_pago`);
+  }
+  if(!orders){
+   await get('reportOrders',`SELECT ${date('fecha_ingreso')} ingreso,producto_original producto,cantidad,valor,descuento FROM pedidos_producto`);
+   await get('reportOrderPayments',`SELECT ${date('fecha_pago')} fecha,monto FROM pagos_pedido_producto`);
+  }
+  await get('reportReceivables',`SELECT tipo,${textId('id')} id,${textId('numero')} numero,clienteId,cliente,detalle,estado,
+    ${date('fecha')} fecha,${textId('saldo')} saldo,revisar FROM (${PARTIDAS}) x`);
+ }
  return snapshot;
 }
 router.get('/',async(req,res,next)=>{
