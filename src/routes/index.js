@@ -35,7 +35,7 @@ router.use('/medidas-clientes', moduleAccess(['clientes:ver'], ['clientes:gestio
 router.use('/clientes', moduleAccess(['clientes:ver', 'arreglos:ver'], ['clientes:gestionar']), clienteRoutes);
 router.use('/arreglos', moduleAccess(['arreglos:ver', 'dashboard:ver', 'agenda:ver', 'clientes:ver'], ['arreglos:gestionar']), arregloRoutes);
 router.use('/pagos', moduleAccess(['arreglos:ver', 'clientes:ver'], ['arreglos:gestionar']), pagosRoutes);
-router.use('/tipos-pago', moduleAccess(['arreglos:ver', 'clientes:ver', 'agenda:ver'], []), tipoPagoRoutes);
+router.use('/tipos-pago', moduleAccess(['arreglos:ver', 'clientes:ver', 'agenda:ver', 'confecciones:gestionar'], []), tipoPagoRoutes);
 router.use('/estados', moduleAccess(['arreglos:ver', 'clientes:ver', 'agenda:ver'], []), estadoRoutes);
 router.use('/roles', rolRoutes);
 router.use('/usuarios', usuarioRoutes);
