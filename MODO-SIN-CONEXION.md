@@ -23,3 +23,12 @@ Aplicar `sql/migracion_revision_copia_operativa.sql` en la base sintética. Las 
 ### Componentes disponibles en la rama de desarrollo
 
 La biblioteca ya genera y verifica sobres firmados y cifrados, y valida el rol del remitente delegado. Aún no está conectada al almacenamiento de la PWA ni a una ruta de recepción: la activación en producción sigue bloqueada.
+
+El registro persistente de equipos y retos está en
+`sql/migracion_registro_equipos_offline.sql`. El repositorio no expone rutas:
+el enrolamiento debe vincularse a una autenticación reciente del titular. La
+clave pública es inmutable por cuenta y equipo; revocar no elimina las
+operaciones pendientes. La comprobación del reto debe compartir la misma
+transacción con la comprobación de permisos del autor, la escritura de negocio
+y el recibo idempotente. Aún falta integrar ese flujo y la cola de la PWA.
+La prueba de integración usa solo tablas temporales de la base sintética.
