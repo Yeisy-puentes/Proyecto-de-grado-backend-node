@@ -1,7 +1,7 @@
 'use strict';
 
 const { Router } = require('express');
-const { createPrivateKey, createPublicKey } = require('node:crypto');
+const { fixtureKeyring } = require('../utils/llaves-reenvio-offline');
 const pool = require('../config/db');
 const { findSessionById } = require('../repositories/usuario.repository');
 const { issue, consume } = require('../repositories/equipo-offline.repository');
@@ -12,17 +12,6 @@ const { assert, trans } = require('../utils/ventas');
 
 const usuario = /^[1-9]\d{0,19}$/;
 const cliente = x => Number(x) <= 2147483647;
-function recipient() {
-  const pem = process.env.INTERFAJAS_FIXTURE_REENVIO_KEY;
-  if (!pem) return;
-  try {
-    const privateKey = createPrivateKey(pem);
-    const bits = privateKey.asymmetricKeyDetails?.modulusLength;
-    if (privateKey.asymmetricKeyType !== 'rsa' || ![2048,3072,4096].includes(bits)) return;
-    return {id:'fixture-v1',privateKey:pem,publicKey:createPublicKey(privateKey).export({type:'spki',format:'pem'})};
-  } catch { return undefined; }
-}
-
 async function identities(c, req, envelope) {
   const sub = String(req.usuario.sub);
   const owner = envelope?.owner;
@@ -68,12 +57,12 @@ module.exports = function createFixtureRouter({fixtureEnabled}) {
   router.use((req,res,next)=>{
     if(!fixtureEnabled())return res.sendStatus(404);
     res.set('Cache-Control','private, no-store');
-    const key=recipient();
-    if(!key)return res.sendStatus(404);
-    req.offlineRecipient=key;
+    const keyring=fixtureKeyring();
+    if(!keyring)return res.sendStatus(404);
+    req.offlineKeyring=keyring;
     next();
   });
-  router.get('/llave',(req,res)=>res.json({id:req.offlineRecipient.id,publicKey:req.offlineRecipient.publicKey}));
+  router.get('/llave',(req,res)=>res.json(req.offlineKeyring.current));
   router.post('/reto',(req,res,next)=> trans(pool,res,next,async c=>{
     const {envelope}=req.body??{};
     const {session}=await identities(c,req,envelope);
@@ -82,7 +71,7 @@ module.exports = function createFixtureRouter({fixtureEnabled}) {
   router.post('/',(req,res,next)=> trans(pool,res,next,async c=>{
     const {nonce,signature,envelope}=req.body??{};
     const {session,author}=await identities(c,req,envelope);
-    const op=await consume(c,{nonce,signature,envelope,session,recipient:req.offlineRecipient});
+    const op=await consume(c,{nonce,signature,envelope,session,recipient:req.offlineKeyring.forEnvelope(envelope?.keyId)});
     const {action,work}=plan(op,author);
     return operarUnaVez(c,op.author,op.operation,action,op.body,async()=>{
       const result=await work(c);

@@ -12,7 +12,7 @@ Para altas de clientes offline, aplicar también `sql/migracion_sin_conexion_cli
 
 Aplicar `sql/migracion_revision_copia_operativa.sql` en la base sintética. Las revisiones se actualizan dentro de las transacciones de los datos y se comparan por proyección autorizada. Si se restaura la base o se hace una importación que salte los disparadores, rotar la época del registro para invalidar copias anteriores. Ensayar carga y contención antes de habilitar para datos reales.
 
-## Diseño acordado para el cifrado (pendiente de implementación)
+## Diseño acordado para el cifrado
 
 - **Desbloqueo local:** cada cuenta abre solo su copia en un equipo previamente habilitado en línea, con su contraseña de Interfajas. Usar una clave aleatoria por cuenta y equipo, protegida por una clave derivada de la contraseña. No persistir la contraseña ni la clave de datos abierta. Cifrar toda la copia operativa, las respuestas persistidas y la cola privada; no copiar credenciales de otras cuentas.
 - **Sincronización propia:** al reconectar, el titular puede iniciar sesión y sincronizar sus cambios sin pasar por un superadministrador. El servidor verifica nuevamente la identidad y los permisos del autor.
@@ -22,7 +22,7 @@ Aplicar `sql/migracion_revision_copia_operativa.sql` en la base sintética. Las 
 
 ### Componentes disponibles en la rama de desarrollo
 
-La biblioteca ya genera y verifica sobres firmados y cifrados, y valida el rol del remitente delegado. Aún no está conectada al almacenamiento de la PWA ni a una ruta de recepción: la activación en producción sigue bloqueada.
+La PWA sella ventas independientes y abonos de pedidos existentes en la misma transacción local que protege la cola. El panel de reenvío valida una sesión en línea de superadministración y publica únicamente sobres cifrados. El servidor de prueba verifica cuenta, equipo, firma e idempotencia. La activación en producción sigue pendiente.
 
 El registro persistente de equipos y retos está en
 `sql/migracion_registro_equipos_offline.sql`. La ruta de enrolamiento solo
@@ -31,7 +31,7 @@ firma de la instalación. Conocer el identificador del equipo no basta para
 asociar otra cuenta. Las claves públicas de instalación y de cuenta por
 equipo son inmutables; revocar no elimina las operaciones pendientes. La comprobación del reto debe compartir la misma
 transacción con la comprobación de permisos del autor, la escritura de negocio
-y el recibo idempotente. Aún falta integrar ese flujo y la cola de la PWA.
+y el recibo idempotente. El enlace ya existe en el entorno sintético para las operaciones indicadas.
 Las pruebas usan tablas temporales o un equipo ficticio que se elimina al terminar; nunca ejecutan la migración en otra base.
 
 El reenvío cifrado de prueba acepta únicamente altas de ventas y abonos de
@@ -39,4 +39,21 @@ pedido. Reusa las reglas de las rutas ordinarias y valida permisos vigentes
 del autor dentro de la transacción. El reto firmado, la escritura, el recibo
 idempotente y la auditoría del autor/remitente se confirman juntos. El ensayo
 requiere una llave RSA generada para el proceso de prueba y la base ficticia
-dedicada. No activa un flujo de navegador ni cubre otras operaciones.
+dedicada. El panel de navegador no habilita otras operaciones ni conecta el reenvío a producción.
+
+### Claves persistentes y preparación del despliegue
+
+La configuración futura de producción reserva `INTERFAJAS_REENVIO_LLAVE_ACTIVA` y
+`INTERFAJAS_REENVIO_LLAVES_JSON` (mapa de ID a llave RSA privada).
+El listado de claves de configuración se valida íntegramente y se anuncia
+solo la clave pública activa. Las llaves antiguas podrán abrir los sobres
+pendientes durante una rotación. No usar la llave temporal de la base sintética,
+no subir secretos al repositorio y no retirar una llave que aún proteja
+movimientos pendientes. Esta configuración todavía no habilita rutas reales.
+
+Antes de habilitar: respaldar exclusivamente la base de Interfajas, aplicar en
+orden las migraciones de dependencias, consecutivos, revisiones y equipos,
+comprobar que los roles y las cuentas vigentes limitan la copia a los datos
+autorizados y verificar el tratamiento de operaciones imprescindibles que
+aún no cubre el reenvío. En rollback, conservar revisiones, llaves y recibos
+idempotentes; desactivar nuevas copias/envíos sin borrar operaciones locales.
