@@ -73,12 +73,12 @@ async function countAdminsActivos(excludeId = null, db = pool) {
   return rows[0].total;
 }
 
-async function findSessionById(id) {
-  const [rows] = await pool.query(`
+async function findSessionById(id, db = pool, lock = false) {
+  const [rows] = await db.query(`
     SELECT u.id_usuario, u.nombre_completo, u.correo, u.id_rol, u.activo, r.nombre_rol, p.permisos
     FROM usuarios u JOIN roles r ON r.id_rol = u.id_rol
     LEFT JOIN rol_permisos p ON p.id_rol = r.id_rol
-    WHERE u.id_usuario = ?`, [id]);
+    WHERE u.id_usuario = ?${lock ? " FOR UPDATE" : ""}`, [id]);
   return rows[0];
 }
 

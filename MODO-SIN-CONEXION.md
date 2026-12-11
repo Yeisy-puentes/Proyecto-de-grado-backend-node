@@ -33,3 +33,10 @@ equipo son inmutables; revocar no elimina las operaciones pendientes. La comprob
 transacción con la comprobación de permisos del autor, la escritura de negocio
 y el recibo idempotente. Aún falta integrar ese flujo y la cola de la PWA.
 Las pruebas usan tablas temporales o un equipo ficticio que se elimina al terminar; nunca ejecutan la migración en otra base.
+
+El reenvío cifrado de prueba acepta únicamente altas de ventas y abonos de
+pedido. Reusa las reglas de las rutas ordinarias y valida permisos vigentes
+del autor dentro de la transacción. El reto firmado, la escritura, el recibo
+idempotente y la auditoría del autor/remitente se confirman juntos. El ensayo
+requiere una llave RSA generada para el proceso de prueba y la base ficticia
+dedicada. No activa un flujo de navegador ni cubre otras operaciones.

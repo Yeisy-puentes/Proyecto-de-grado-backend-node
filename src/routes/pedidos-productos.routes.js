@@ -118,15 +118,15 @@ const error=(status,msg)=>result(status,{error:msg});
 async function tipoExiste(c,t){const [[r]]=await c.execute('SELECT id_tipo_pago FROM tipo_pago WHERE id_tipo_pago=?',[t]);return !!r;}
 // Las ventas nuevas se registran en un documento, con control de stock.
 router.post('/clientes/:cliente',(_req,res)=>res.status(410).json({error:'Registra la venta en Compras con su factura o remisión'}));
-router.post('/clientes/:cliente/:pedido/movimientos',async(req,res,next)=>{
+function prepararMovimiento(req){
  const {accion,monto='0',metodo,operacion,saldo_esperado,fecha_pago_local,estado_esperado,hora_entrega_local}=req.body||{};const amount=money(monto);
  const esperado=saldo_esperado==null?undefined:money(saldo_esperado);
- if(estado_esperado!=null&&(typeof estado_esperado!=='string'||estado_esperado.length>32))return invalid(res);
+ if(estado_esperado!=null&&(typeof estado_esperado!=='string'||estado_esperado.length>32))throw Object.assign(new Error('Revisa los datos del pedido'),{status:400});
  if(esperado===null || fecha_pago_local!=null&&(!['abono','entrega'].includes(accion)||!day(fecha_pago_local)||
    fecha_pago_local>new Date(Date.now()-18000000).toISOString().slice(0,10)) ||
-   hora_entrega_local!=null&&(accion!=='entrega'||!fecha_pago_local||!time(hora_entrega_local))) return invalid(res);
- if(typeof accion!=='string'||!Object.hasOwn(transiciones,accion)||amount===null||!key(operacion)||(amount>0n&&!id(metodo))||(accion==='abono'&&amount===0n)||(['listo','confeccion'].includes(accion)&&amount!==0n))return invalid(res);
- return transaction(res,next,async c=>{
+   hora_entrega_local!=null&&(accion!=='entrega'||!fecha_pago_local||!time(hora_entrega_local))) throw Object.assign(new Error('Revisa los datos del pedido'),{status:400});
+ if(typeof accion!=='string'||!Object.hasOwn(transiciones,accion)||amount===null||!key(operacion)||(amount>0n&&!id(metodo))||(accion==='abono'&&amount===0n)||(['listo','confeccion'].includes(accion)&&amount!==0n))throw Object.assign(new Error('Revisa los datos del pedido'),{status:400});
+ return async c=>{
   const [[p]]=await c.execute(`SELECT ${estadoSQL} estado_original,p.valor,p.descuento,p.saldo_verificable,
    p.producto_original producto,CAST(COALESCE(p.numero_operativo,p.origen_id,p.id_pedido) AS CHAR) numero
    FROM pedidos_producto p WHERE p.id_cliente=? AND p.id_pedido=? FOR UPDATE`,[req.params.cliente,req.params.pedido]);
@@ -154,6 +154,11 @@ router.post('/clientes/:cliente/:pedido/movimientos',async(req,res,next)=>{
    r.notificar={cliente,pedido:p,saldoPendiente:saldo===null?null:decimal(saldo)};
   }
   return r;
- });
+ };
+}
+router.post('/clientes/:cliente/:pedido/movimientos',async(req,res,next)=>{
+ try{return await transaction(res,next,prepararMovimiento(req));}
+ catch(e){return e.status?res.status(e.status).json({error:e.message}):next(e);}
 });
 module.exports=router;
+module.exports.prepararMovimiento=prepararMovimiento;

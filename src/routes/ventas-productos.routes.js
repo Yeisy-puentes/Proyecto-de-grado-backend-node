@@ -62,23 +62,23 @@ router.get('/clientes/:cliente',async(req,res,next)=>{
    paginacion:{documentos:metadatos(totalDocs,docPag,documentos.length),anteriores:metadatos(totalAnt,antPag,Math.min(tamano,prev.length)),confecciones:metadatos(totalConf,confPag,confecciones.length)}});
  }catch(e){next(e);}
 });
-router.post('/clientes/:cliente',(req,res,next)=>{
+function prepararVenta(req){
  const {tipo:doc,fecha:dia,operacion,lineas,observaciones,abono}=req.body||{};
  const cobrado=abono==null?0n:money(abono.monto);
  if(cobrado===null||abono!=null&&(cobrado<=0n||!id(abono.metodo)))
-  return res.status(400).json({error:'Ingresa un abono válido y selecciona el método de pago.'});
+  assert(false,400,'Ingresa un abono válido y selecciona el método de pago.');
  if(!tipo(doc)|| (observaciones!=null && (typeof observaciones!=='string'||observaciones.length>1000)) ||!fecha(dia)||dia>hoy()||!key(operacion)||!Array.isArray(lineas)||lineas.length<1||lineas.length>30||
   lineas.some(l=>!l||!id(l.producto)||!Number.isInteger(l.cantidad)||l.cantidad<1||l.cantidad>999||!['talla','a_medida'].includes(l.modalidad)||
    (l.modalidad==='talla'?!talla(l.talla):(!id(l.medida)&&!refLocal(l.medida))||!fecha(l.prevista)||l.prevista<dia||typeof l.hora!=='string'||!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(l.hora))))
-  return res.status(400).json({error:'Revisa el documento, cantidades, tallas y medidas del pedido'});
+  assert(false,400,'Revisa el documento, cantidades, tallas y medidas del pedido');
  if(lineas.some(l=>l.observaciones!=null &&
    (typeof l.observaciones!=='string'||l.observaciones.length>1000||l.modalidad!=='a_medida'&&l.observaciones.trim())))
-  return res.status(400).json({error:'Las observaciones solo se admiten en productos por confeccionar y deben tener máximo 1.000 caracteres.'});
+  assert(false,400,'Las observaciones solo se admiten en productos por confeccionar y deben tener máximo 1.000 caracteres.');
  if(lineas.some(l=>money(l.descuento??'0')===null||l.precioEsperado!=null&&clavePrecio(l.precioEsperado)===null))
-  return res.status(400).json({error:'Revisa el descuento y el precio unitario de cada producto.'});
+  assert(false,400,'Revisa el descuento y el precio unitario de cada producto.');
  const conReserva=lineas.some(l=>l.reserva_numero!==undefined);
  if(conReserva&&(!lineas.every(l=>esReserva(l.reserva_numero))||new Set(lineas.map(l=>l.reserva_numero.numero)).size!==lineas.length))
-  return res.status(400).json({error:'Faltan números definitivos distintos para los pedidos.'});
+  assert(false,400,'Faltan números definitivos distintos para los pedidos.');
  const refCliente=req.params.cliente, notaAnterior=observaciones?.trim()||null;
  const notaProducto=l=>l.modalidad==='a_medida'?(l.observaciones?.trim()||null):null;
  const huella=createHash('sha256').update(JSON.stringify([refCliente,doc,dia,notaAnterior,lineas.map(l=>[
@@ -89,7 +89,7 @@ router.post('/clientes/:cliente',(req,res,next)=>{
   ...((money(l.descuento??'0')>0n||l.precioEsperado!=null)?
     [{descuento:decimal(money(l.descuento??'0')),precio:clavePrecio(l.precioEsperado)?.toString()??null}]:[])
  ]),...(cobrado>0n?[{abono:decimal(cobrado),metodo:abono.metodo}]:[])])).digest('hex');
- return trans(pool,res,next,async c=>{
+ return async c=>{
   const cId=refLocal(refCliente)?await clienteDeOperacion(c,req.usuario.sub,refCliente):refCliente;
   const [[cliente]]=await c.execute('SELECT id_cliente FROM clientes WHERE id_cliente=? FOR UPDATE',[cId]);assert(cliente,404,'Cliente no encontrado');
   const [[reintento]]=await c.execute('SELECT CAST(id_documento AS CHAR) id,id_cliente,tipo,numero,huella_operacion FROM venta_documentos WHERE operacion=?',[operacion]);
@@ -146,7 +146,11 @@ router.post('/clientes/:cliente',(req,res,next)=>{
   }
   assert(porAplicar===0n,500,'No se pudo distribuir el abono.');
   return [201,{id:String(d.insertId),numero:n,total:decimal(neto),abono:decimal(cobrado),saldo:decimal(neto-cobrado)}];
- },{lecturaConfirmada:true});
+ };
+}
+router.post('/clientes/:cliente',(req,res,next)=>{
+ try{return trans(pool,res,next,prepararVenta(req),{lecturaConfirmada:true});}
+ catch(e){return e.status?res.status(e.status).json({error:e.message}):next(e);}
 });
 router.post('/clientes/:cliente/vincular',(req,res,next)=>{
  const {pedido,tipo:doc,numero:folio,fecha:dia}=req.body||{}, n=numero(folio), cliente=req.params.cliente;
@@ -177,3 +181,4 @@ router.post('/clientes/:cliente/vincular',(req,res,next)=>{
  },{lecturaConfirmada:true});
 });
 module.exports=router;
+module.exports.prepararVenta=prepararVenta;

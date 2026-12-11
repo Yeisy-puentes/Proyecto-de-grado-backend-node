@@ -26,6 +26,7 @@ async function authMiddleware(req, res, next) {
     }
     req.usuario = { sub: usuario.id_usuario, nombre_completo: usuario.nombre_completo, correo: usuario.correo,
       id_rol: usuario.id_rol, nombre_rol: nombrePublico(usuario.nombre_rol), permisos: efectivos(usuario.nombre_rol, usuario.permisos) };
+    req.authenticatedAt = payload.iat;
     next();
   } catch (err) {
     next(err);

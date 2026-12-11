@@ -128,6 +128,7 @@ router.post('/cifrado/equipos', (req,res,next)=>{
   return [200,{registrado:true}];
  });
 });
+router.use('/cifrado/reenvio', require('./reenvio-cifrado-fixture.routes')({fixtureEnabled}));
 router.get('/cifrado',(req,res)=>{
  if(!fixtureEnabled())return res.sendStatus(404);
  if(!Object.values(scope(req.usuario)).some(Boolean))return res.sendStatus(403);
