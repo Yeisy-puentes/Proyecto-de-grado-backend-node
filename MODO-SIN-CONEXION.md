@@ -25,10 +25,11 @@ Aplicar `sql/migracion_revision_copia_operativa.sql` en la base sintética. Las 
 La biblioteca ya genera y verifica sobres firmados y cifrados, y valida el rol del remitente delegado. Aún no está conectada al almacenamiento de la PWA ni a una ruta de recepción: la activación en producción sigue bloqueada.
 
 El registro persistente de equipos y retos está en
-`sql/migracion_registro_equipos_offline.sql`. El repositorio no expone rutas:
-el enrolamiento debe vincularse a una autenticación reciente del titular. La
-clave pública es inmutable por cuenta y equipo; revocar no elimina las
-operaciones pendientes. La comprobación del reto debe compartir la misma
+`sql/migracion_registro_equipos_offline.sql`. La ruta de enrolamiento solo
+existe en la base sintética; exige la contraseña actual del titular y una
+firma de la instalación. Conocer el identificador del equipo no basta para
+asociar otra cuenta. Las claves públicas de instalación y de cuenta por
+equipo son inmutables; revocar no elimina las operaciones pendientes. La comprobación del reto debe compartir la misma
 transacción con la comprobación de permisos del autor, la escritura de negocio
 y el recibo idempotente. Aún falta integrar ese flujo y la cola de la PWA.
-La prueba de integración usa solo tablas temporales de la base sintética.
+Las pruebas usan tablas temporales o un equipo ficticio que se elimina al terminar; nunca ejecutan la migración en otra base.

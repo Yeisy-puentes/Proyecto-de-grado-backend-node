@@ -111,6 +111,23 @@ async function exportOperational(db,access,only=null){
  }
  return snapshot;
 }
+// Registration requires the account password and proof of possession of the
+// installation key. Never expose this route outside the synthetic fixture.
+router.post('/cifrado/equipos', (req,res,next)=>{
+ if(!fixtureEnabled())return res.sendStatus(404);
+ res.set('Cache-Control','private, no-store');
+ if(!Object.values(scope(req.usuario)).some(Boolean))return res.sendStatus(403);
+ const {contrasena,device,signing,installation,issuedAt,proof}=req.body??{};
+ if(typeof contrasena!=='string'||!contrasena||Buffer.byteLength(contrasena)>72)return res.sendStatus(401);
+ const bcrypt=require('bcryptjs');
+ const {enrollInstallation}=require('../repositories/equipo-offline.repository');
+ return trans(pool,res,next,async c=>{
+  const [[user]]=await c.execute('SELECT activo, contrasena FROM usuarios WHERE id_usuario=? FOR UPDATE',[req.usuario.sub]);
+  if(!user?.activo||!await bcrypt.compare(contrasena,user.contrasena))return [401,{error:'La contraseña no es válida.'}];
+  await enrollInstallation(c,{owner:req.usuario.sub,device,signing,installation,issuedAt,proof});
+  return [200,{registrado:true}];
+ });
+});
 router.get('/cifrado',(req,res)=>{
  if(!fixtureEnabled())return res.sendStatus(404);
  if(!Object.values(scope(req.usuario)).some(Boolean))return res.sendStatus(403);

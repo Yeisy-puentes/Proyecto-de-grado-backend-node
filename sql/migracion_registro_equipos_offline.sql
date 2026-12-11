@@ -18,3 +18,9 @@ CREATE TABLE IF NOT EXISTS desafios_equipos_offline (
   UNIQUE KEY uq_desafio_operacion (equipo, remitente, autor, operacion),
   KEY idx_desafio_emitido (emitido)
 ) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS instalaciones_cifradas_offline (
+  equipo CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  clave_publica VARBINARY(256) NOT NULL,
+  PRIMARY KEY (equipo)
+) ENGINE=InnoDB;

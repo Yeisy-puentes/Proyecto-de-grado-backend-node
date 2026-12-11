@@ -77,3 +77,50 @@ test('registra equipos, rechaza otras cuentas y consume el nonce en la transacci
     await assert.rejects(tx(()=>repo.enroll(c,ids.device,ids.owner,pem(author))),{status:409});
   } finally { secret.fill(0); await c.end(); }
 });
+
+test('la ruta de prueba exige contraseña actual y prueba de la instalación registrada', { skip: !enabled }, async () => {
+  const { once } = require('node:events');
+  const app = require('../src/app');
+  const pool = require('../src/config/db');
+  const server = app.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  const url = 'http://127.0.0.1:'+server.address().port+'/api';
+  const call = (p,body,token) => fetch(url+p,{method:'POST',
+    headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});
+  const device = randomBytes(16).toString('hex');
+  const pwd = 'InterfajasPrueba2026!';
+  try {
+    const ddl = readFileSync(resolve(__dirname,'../sql/migracion_registro_equipos_offline.sql'),'utf8');
+    for (const sql of ddl.split(';').filter(x=>x.trim())) await pool.query(sql);
+    const login = await call('/auth/login',{correo:'prueba-offline@example.test',contrasena:pwd});
+    assert.equal(login.status,200);
+    const {token,usuario}=await login.json();
+    const pem = key => key.export({type:'spki',format:'pem'});
+    const ec=()=>generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+    const signer=ec(), installation=ec(), other=ec();
+    const body={device,signing:pem(signer.publicKey),installation:pem(installation.publicKey),issuedAt:Math.floor(Date.now()/1000)};
+    const signed = (fields, key) => ({ ...fields, contrasena:pwd,
+      proof:sign('sha256',repo.enrollmentMessage({...fields,owner:usuario.sub}),
+        {key:key.privateKey,dsaEncoding:'ieee-p1363'}).toString('base64url') });
+    const path='/sin-conexion/copia/cifrado/equipos';
+    const good=signed(body,installation);
+    assert.equal((await call(path,good)).status,401);
+    assert.equal((await call(path,{...good,contrasena:'incorrecta'},token)).status,401);
+    assert.equal((await call(path,signed({...body,issuedAt:body.issuedAt-121},installation),token)).status,403);
+    assert.equal((await call(path,signed(body,other),token)).status,403);
+    assert.equal((await call(path,{...good,owner:'999999'},token)).status,200);
+    const [[association]]=await pool.execute('SELECT usuario FROM equipos_cifrados_offline WHERE equipo=?',[device]);
+    assert.equal(association.usuario,String(usuario.sub));
+    assert.equal((await call(path,signed({...body,installation:pem(other.publicKey)},other),token)).status,403);
+    assert.equal((await call(path,signed({...body,signing:pem(other.publicKey)},installation),token)).status,409);
+    const original=process.env.INTERFAJAS_OFFLINE_FIXTURE;
+    process.env.INTERFAJAS_OFFLINE_FIXTURE='0';
+    try { assert.equal((await call(path,good,token)).status,404); }
+    finally { process.env.INTERFAJAS_OFFLINE_FIXTURE=original; }
+  } finally {
+    await pool.execute('DELETE FROM equipos_cifrados_offline WHERE equipo=?',[device]);
+    await pool.execute('DELETE FROM instalaciones_cifradas_offline WHERE equipo=?',[device]);
+    await new Promise(ok=>server.close(ok));
+    await pool.end();
+  }
+});

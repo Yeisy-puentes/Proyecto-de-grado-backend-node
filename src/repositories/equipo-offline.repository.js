@@ -1,6 +1,6 @@
 'use strict';
 
-const { createPublicKey } = require('node:crypto');
+const { createPublicKey, verify } = require('node:crypto');
 const { challenge, verifyDeviceProof } = require('../utils/prueba-equipo-offline');
 const { checkSubmission, openOperation } = require('../utils/sobre-operacion-offline');
 
@@ -52,6 +52,32 @@ async function enroll(c, device, owner, pem) {
   }
 }
 
+// Installation membership is shared by accounts; this key cannot sign operations or unlock a vault.
+function enrollmentMessage({device, owner, signing, installation, issuedAt}) {
+  return Buffer.from(JSON.stringify([
+    'interfajas-device-enrollment',1,device,String(owner),issuedAt,installation,signing
+  ]));
+}
+
+async function enrollInstallation(c, {device, owner, signing, installation, issuedAt, proof}, now = clock()) {
+  identity(device, owner);
+  if (!Number.isSafeInteger(issuedAt) || issuedAt < now - 120 || issuedAt > now + 15 ||
+      typeof proof !== 'string' || !/^[A-Za-z0-9_-]{86}$/.test(proof)) throw denied();
+  const installDer = publicKeyDer(installation);
+  publicKeyDer(signing);
+  const signature = Buffer.from(proof, 'base64url');
+  if (signature.toString('base64url') !== proof ||
+      !verify('sha256', enrollmentMessage({device, owner, signing, installation, issuedAt}),
+        {key: createPublicKey(installation), dsaEncoding:'ieee-p1363'}, signature)) throw denied();
+  await c.execute(
+    'INSERT INTO instalaciones_cifradas_offline (equipo,clave_publica) VALUES (?,?) ON DUPLICATE KEY UPDATE equipo=equipo',
+    [device, installDer]
+  );
+  const [[row]] = await c.execute('SELECT clave_publica FROM instalaciones_cifradas_offline WHERE equipo=? FOR UPDATE',[device]);
+  if (!row || !installDer.equals(row.clave_publica)) throw denied();
+  await enroll(c, device, owner, signing);
+}
+
 async function revoke(c, device, owner) {
   identity(device, owner);
   await c.execute('UPDATE equipos_cifrados_offline SET activo=FALSE WHERE equipo=? AND usuario=?', [device, String(owner)]);
@@ -97,4 +123,4 @@ async function consume(c, { nonce, signature, envelope, session, recipient, now 
   return body;
 }
 
-module.exports = { enroll, revoke, issue, consume };
+module.exports = { enroll, enrollInstallation, enrollmentMessage, revoke, issue, consume };
