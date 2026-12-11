@@ -17,7 +17,7 @@ function createKeyring(active, entries) {
       const privateKey=createPrivateKey(pem);
       if(privateKey.asymmetricKeyType!=='rsa'||!validBits.has(privateKey.asymmetricKeyDetails?.modulusLength))return;
       const publicKey=createPublicKey(privateKey).export({type:'spki',format:'pem'});
-      keys.set(id,Object.freeze({id,privateKey,publicKey}));
+      keys.set(id,Object.freeze({id,privateKey:pem,publicKey}));
     }
   }catch{return;}
   const current=keys.get(active);
