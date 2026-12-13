@@ -20,7 +20,7 @@ API REST para **Interfajas**, empresa de Neiva (Huila, Colombia) que fabrica y a
 | Seguridad | JWT (`jsonwebtoken`), contraseñas cifradas con `bcryptjs`, CORS |
 | Correo | Nodemailer (SMTP) |
 | Reportes | ExcelJS, PDFKit |
-| Despliegue (CI/CD) | GitHub Actions → Azure App Service, Azure Database for MySQL |
+| Despliegue | Servidor web propio · versión en línea: [interfajas.sofuva.com](https://interfajas.sofuva.com) |
 | Pruebas de la API | Postman |
 
 ## Arquitectura por capas
