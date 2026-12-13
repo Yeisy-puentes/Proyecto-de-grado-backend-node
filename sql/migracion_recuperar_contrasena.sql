@@ -21,4 +21,4 @@ CREATE TABLE IF NOT EXISTS `recuperaciones_contrasena` (
 
 -- 2) El administrador inicia sesión con el correo real del negocio
 --    (allí llegan los enlaces de recuperación).
-UPDATE `usuarios` SET `correo` = 'interfajas@hotmail.com' WHERE `correo` = 'admin@interfajas.com';
+UPDATE `usuarios` SET `correo` = 'admin@ejemplo.com' WHERE `correo` = 'admin@interfajas.com';

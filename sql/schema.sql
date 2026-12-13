@@ -137,7 +137,8 @@ CREATE TABLE `recuperaciones_contrasena` (
   CONSTRAINT `fk_recuperaciones_usuarios` FOREIGN KEY (`id_usuario`) REFERENCES `usuarios` (`id_usuario`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Usuario administrador (correo real del negocio: interfajas@hotmail.com).
--- Genera tu propio hash con bcrypt/bcryptjs antes de usarlo en producción.
+-- Usuario administrador de DEMOSTRACIÓN.
+-- Correo: admin@ejemplo.com · Contraseña: Admin12345*
+-- Cámbialos (y genera tu propio hash con bcryptjs) antes de usar en producción.
 INSERT INTO `usuarios` (`nombre_completo`, `correo`, `contrasena`, `id_rol`, `activo`) VALUES
-  ('Administrador Principal', 'interfajas@hotmail.com', '$2b$10$6mjEiwMOispUjtG8Fv6SMO6uBF2uH0D07x1Gpk/XIOf.p.4VsWNNy', 1, 1);
+  ('Administrador Principal', 'admin@ejemplo.com', '$2a$10$sm5/Gt/ZkdCGbjyTBJdgR.zn8IW2P4oIfvutYKQw.QYq0FqsHZie.', 1, 1);
