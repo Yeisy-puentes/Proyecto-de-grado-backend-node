@@ -1,6 +1,47 @@
-# Backend Node.js — Gestión de Arreglos Textiles
+# Interfajas — Backend de gestión de arreglos
 
-Backend en JavaScript puro (Node.js + Express) sobre la base de datos MySQL `taller_arreglos`.
+API REST para **Interfajas**, empresa de Neiva (Huila, Colombia) que fabrica y arregla fajas posoperatorias y moldeadoras. Antes los arreglos se llevaban a mano; esta aplicación digitaliza todo el proceso:
+
+- Registro de **clientes** y de cada **arreglo** (valor, fecha de entrega, estado).
+- Seguimiento por estados: *Pendiente → En proceso → Listo → Entregado*.
+- **Pagos y abonos** con varios medios (efectivo, Nequi, Daviplata, transferencia...), validando que no se cobre más del saldo.
+- **Correo automático** al cliente cuando su arreglo está listo para recoger.
+- **Recordatorios**, recuperación de contraseña por correo y **reportes** exportables a Excel y PDF.
+- Acceso con **inicio de sesión (JWT)** y permisos por rol (Administrador / Empleado).
+
+> Este repositorio es el backend. El frontend está en un repositorio aparte (Angular).
+
+## Tecnologías
+
+| Área | Herramientas |
+|---|---|
+| Lenguaje y framework | JavaScript, Node.js, Express |
+| Base de datos | MySQL (`mysql2`, consultas con transacciones) |
+| Seguridad | JWT (`jsonwebtoken`), contraseñas cifradas con `bcryptjs`, CORS |
+| Correo | Nodemailer (SMTP) |
+| Reportes | ExcelJS, PDFKit |
+| Despliegue (CI/CD) | GitHub Actions → Azure App Service, Azure Database for MySQL |
+| Pruebas de la API | Postman |
+
+## Arquitectura por capas
+
+Cada petición pasa por capas con una sola responsabilidad, así la lógica de negocio no depende de Express ni de la base de datos:
+
+```mermaid
+flowchart LR
+    C[Cliente / Frontend] -->|HTTP + JWT| R[routes]
+    R --> M[middlewares<br/>auth, roles, errores]
+    M --> CT[controllers<br/>req / res]
+    CT --> S[services<br/>reglas de negocio]
+    S --> RP[repositories<br/>consultas SQL]
+    RP --> DB[(MySQL)]
+    S --> E[correo y exportación<br/>Nodemailer · Excel · PDF]
+```
+
+- **routes**: definen los endpoints.
+- **controllers**: reciben la petición y devuelven la respuesta, sin lógica de negocio.
+- **services**: validaciones y reglas (saldos, cambios de estado, envío de correos).
+- **repositories**: únicamente acceso a datos con SQL.
 
 ## Estructura
 
@@ -36,6 +77,8 @@ npm install
 cp .env.example .env   # y ajustar credenciales de BD, JWT y SMTP
 npm run dev             # o: npm start
 ```
+
+Si creas la base de datos con `sql/schema.sql`, queda un usuario de demostración: `admin@ejemplo.com` / `Admin12345*`. Cámbialo antes de usarlo en producción.
 
 Si tu base de datos ya tiene las tablas `estados`, `usuarios` y `roles` (esquema actual del proyecto), solo hace falta ejecutar `sql/migracion_incremental.sql` para agregar los métodos de pago Nequi/Daviplata/Otro y el rol Empleado.
 
@@ -96,3 +139,7 @@ Ver `.env.example`. Resumen:
 - `DB_*`: conexión MySQL.
 - `JWT_SECRET`, `JWT_EXPIRES_IN`: firma y expiración de los tokens de sesión.
 - `SMTP_*`, `MAIL_FROM`, `EMPRESA_NOMBRE`: envío de correos (por defecto configurado para Gmail con contraseña de aplicación).
+
+## Autora
+
+**Yeisy Dayana Puentes Guzman**, estudiante de Ingeniería de Software en la Fundación Escuela Tecnológica de Neiva (FET).
