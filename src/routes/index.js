@@ -18,6 +18,7 @@ const router = Router();
 router.use('/auth', authRoutes);
 
 router.use(authMiddleware);
+router.use('/sin-conexion/copia', require('./copia-operativa.routes').router);
 router.use('/preferencias/paginacion', require('./preferencias-paginacion.routes'));
 router.use('/precios-trabajos', require('./precios-trabajos.routes'));
 router.use('/configuracion/correo', require('./configuracion-correo.routes'));

@@ -32,6 +32,8 @@ async function getByArreglo(idArreglo) {
 async function create(data) {
   const monto = montoExacto(data.monto);
   const {fecha_pago, id_tipo_pago, id_arreglo, operacion} = data;
+  const esperado = data.saldo_esperado == null ? undefined : montoExacto(data.saldo_esperado);
+  if(esperado===null)throw badRequest('Saldo esperado inválido.');
   if (monto === null || monto <= 0n || !/^-?[1-9]\d{0,9}$/.test(String(id_arreglo))
       || !/^[1-9]\d{0,9}$/.test(String(id_tipo_pago)) || !/^\d{4}-\d{2}-\d{2}$/.test(String(fecha_pago))
       || (operacion != null && !/^[0-9a-f]{32}$/.test(operacion))) throw badRequest('Revisa el monto, la fecha y el método.');
@@ -51,6 +53,7 @@ async function create(data) {
       const [[total]] = await conn.execute('SELECT COALESCE(SUM(monto),0) monto FROM pagos WHERE id_arreglo=?',[id_arreglo]);
       const valor=montoExacto(arreglo.valor), pagado=montoExacto(total.monto);
       if (!arreglo.saldo_verificable || valor===null || pagado===null) throw badRequest('El saldo requiere conciliación.');
+      if (esperado!==undefined && esperado!==valor-pagado) throw Object.assign(new Error('El saldo del arreglo cambió. Revisa el pago antes de registrarlo.'),{status:409});
       if (arreglo.nombre_estado === 'Pendiente') throw badRequest('Pasa el arreglo a En Taller antes de registrar un pago.');
       if (arreglo.archivado || !['En Proceso','En Taller','Listo','Entregado'].includes(arreglo.nombre_estado) || monto>valor-pagado) throw badRequest('El arreglo no admite ese pago o el monto supera el saldo.');
       const [[metodo]]=await conn.execute('SELECT id_tipo_pago FROM tipo_pago WHERE id_tipo_pago=?',[id_tipo_pago]);

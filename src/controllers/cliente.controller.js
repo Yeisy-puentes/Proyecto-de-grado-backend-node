@@ -1,3 +1,5 @@
+const pool = require('../config/db');
+const {trans}=require('../utils/ventas');
 const asyncHandler = require('../utils/asyncHandler');
 const service = require('../services/cliente.service');
 const repo = require('../repositories/cliente.repository');
@@ -22,11 +24,12 @@ const getById = asyncHandler(async (req, res) => {
 });
 
 const create = asyncHandler(async (req, res) => {
-  const item = await service.create(req.body);
+  const item = await service.create(req.body, req.usuario.sub);
   res.status(201).json(item);
 });
 
-const update = asyncHandler(async (req, res) => {
+const update = asyncHandler(async (req, res, next) => {
+  if(req.body?.operacion!=null)return trans(pool,res,next,async c=>[200,await service.editarUnaVez(c,req.usuario.sub,req.params.id,req.body)]);
   res.json(await service.update(req.params.id, req.body));
 });
 

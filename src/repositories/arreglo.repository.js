@@ -1,6 +1,6 @@
 const pool = require('../config/db');
 const {comoLike,metadatos,desplazamiento}=require('../utils/paginacion');
-const { siguienteNumeroTrabajo } = require('../utils/consecutivos-trabajo');
+const { numeroDeTrabajo } = require('../utils/reservas-numeros-trabajo');
 
 // Como en Agenda, las fechas DATE son días de calendario, no instantes UTC.
 const SELECT_BASE = `
@@ -123,8 +123,8 @@ async function findById(id) {
 }
 
 /** Inserta y devuelve el id. `conn` permite usarlo dentro de una transacción. */
-async function insert({ descripcion, fecha_ingreso, hora_ingreso, fecha_entrega, hora_entrega, valor, id_cliente, id_estado, id_usuario }, conn) {
-  const numero = await siguienteNumeroTrabajo(conn, 'arreglo');
+async function insert({ descripcion, fecha_ingreso, hora_ingreso, fecha_entrega, hora_entrega, valor, id_cliente, id_estado, id_usuario, reserva_numero }, conn) {
+  const numero = await numeroDeTrabajo(conn, 'arreglo', id_usuario, reserva_numero);
   const [result] = await conn.query(
     `INSERT INTO arreglos (descripcion, fecha_ingreso, hora_ingreso, fecha_entrega, hora_entrega, valor, id_cliente, id_estado, id_usuario, numero_operativo)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,

@@ -1,4 +1,7 @@
+const {createHash} = require('node:crypto');
 const pool = require('../config/db');
+const {assert}=require('../utils/ventas');
+const {clave,operarUnaVez}=require('../utils/operaciones-offline');
 const repo = require('../repositories/arreglo.repository');
 const pagosRepo = require('../repositories/pagos.repository');
 const tipoPagoRepo = require('../repositories/tipoPago.repository');
@@ -10,8 +13,8 @@ const relojRecepcion = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'America/Bogota', year: 'numeric', month: '2-digit', day: '2-digit',
   hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
 });
-function recepcionActual() {
-  const { year,month,day,hour,minute,second } = Object.fromEntries(relojRecepcion.formatToParts(new Date()).map(p => [p.type,p.value]));
+function recepcionActual(instante = new Date()) {
+  const { year,month,day,hour,minute,second } = Object.fromEntries(relojRecepcion.formatToParts(instante).map(p => [p.type,p.value]));
   return {fecha_ingreso: year+'-'+month+'-'+day, hora_ingreso: hour+':'+minute+':'+second};
 }
 
@@ -98,13 +101,34 @@ function validarFechaEntrega(fecha) {
 }
 
 async function create(data) {
+  if(data.cliente_operacion!=null){
+    if(!data.id_usuario||typeof data.cliente_operacion!=='string'||!/^[0-9a-f]{32}$/.test(data.cliente_operacion))
+      throw badRequest('Referencia local del cliente inválida.');
+    const [[r]]=await pool.execute('SELECT cliente FROM operaciones_creacion_cliente WHERE usuario=? AND operacion=?',[data.id_usuario,data.cliente_operacion]);
+    if(!r?.cliente)throw Object.assign(new Error('Primero confirma el registro del cliente.'),{status:409});
+    data={...data,id_cliente:r.cliente};
+  }
   const requeridos = ['valor', 'id_cliente'];
   const faltante = requeridos.find((campo) => !data[campo] && data[campo] !== 0);
   if (faltante) throw badRequest(`${faltante} es requerido`);
   if (Number(data.valor) < 0) throw badRequest('valor debe ser mayor o igual a 0');
 
+  const operacion = data.operacion ?? null;
+  const registrado = data.registrado_local ?? null;
+  if(data.reserva_numero!==undefined&&!operacion)throw badRequest('Falta la operación de la reserva.');
+  if ((operacion !== null && (!data.id_usuario || typeof operacion !== 'string' || !/^[0-9a-f]{32}$/.test(operacion))) ||
+      (registrado !== null && (!operacion || typeof registrado !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(registrado) || !Number.isFinite(Date.parse(registrado))))) {
+    throw badRequest('Identificador o fecha del registro local inválido.');
+  }
+  const huella = operacion && createHash('sha256').update(JSON.stringify([
+    data.descripcion ?? null, data.fecha_entrega, data.hora_entrega, data.valor, data.id_cliente, data.id_estado ?? null,
+    data.abono_inicial?.monto ?? null, data.abono_inicial?.id_tipo_pago ?? null, registrado,
+    ...(data.reserva_numero!==undefined?[data.reserva_numero]:[]),
+  ])).digest('hex');
   const fecha_entrega = validarFechaEntrega(data.fecha_entrega);
-  const {fecha_ingreso, hora_ingreso} = recepcionActual();
+  if (registrado && Date.parse(registrado)>Date.now()+120000) throw badRequest('Revisa la fecha y hora del equipo.');
+  const {fecha_ingreso, hora_ingreso} = recepcionActual(registrado ? new Date(registrado) : undefined);
   const hora_entrega = normalizarHora(data.hora_entrega, 'hora_entrega');
   if (!hora_entrega) throw badRequest('Ingresa la hora estimada de entrega.');
   if (fecha_entrega < fecha_ingreso) {
@@ -120,6 +144,17 @@ async function create(data) {
   let id;
   try {
     await conn.beginTransaction();
+    if (operacion) {
+      await conn.execute('INSERT INTO operaciones_creacion_arreglo(usuario,operacion,huella) VALUES(?,?,?) ON DUPLICATE KEY UPDATE operacion=operacion', [data.id_usuario,operacion,huella]);
+      const [[op]] = await conn.execute('SELECT huella,arreglo FROM operaciones_creacion_arreglo WHERE usuario=? AND operacion=? FOR UPDATE', [data.id_usuario,operacion]);
+      if (op.huella !== huella) throw Object.assign(new Error('El registro local ya se usó con datos diferentes.'),{status:409});
+      if (op.arreglo !== null) {
+        await conn.commit();
+        const previo = await repo.findById(op.arreglo);
+        if (!previo) throw Object.assign(new Error('El arreglo ya fue registrado y luego eliminado. No se volverá a crear.'),{status:409});
+        return previo;
+      }
+    }
     id = await repo.insert({
       descripcion: data.descripcion ?? null,
       fecha_ingreso,
@@ -130,8 +165,10 @@ async function create(data) {
       id_cliente: data.id_cliente,
       id_estado,
       id_usuario: data.id_usuario ?? null,
+      reserva_numero: data.reserva_numero,
     }, conn);
     if (abono) await pagosRepo.insert({ ...abono, id_arreglo: id }, conn);
+    if (operacion) await conn.execute('UPDATE operaciones_creacion_arreglo SET arreglo=? WHERE usuario=? AND operacion=?',[id,data.id_usuario,operacion]);
     await conn.commit();
   } catch (err) {
     await conn.rollback();
@@ -201,6 +238,47 @@ async function update(id, data) {
   return { ...actualizado, notificacion_correo: resultadoCorreo };
 }
 
+/** Registra únicamente avances de taller. El recibo y el cambio se confirman juntos. */
+async function avanzarEstado(ref,data,usuario){
+  const {operacion,desde,hacia}=data??{};
+  const local=typeof ref==='string'&&/^local-[0-9a-f]{32}$/.test(ref);
+  assert((local||typeof ref==='string'&&/^[1-9]\d{0,9}$/.test(ref))&&clave(operacion),400,'Referencia de arreglo inválida.');
+  const estados={pendiente:'Pendiente',en_proceso:'En Proceso',listo:'Listo'};
+  assert(desde==='pendiente'&&['en_proceso','listo'].includes(hacia)||desde==='en_proceso'&&hacia==='listo',400,'Este cambio de estado no está permitido.');
+  const conn=await pool.getConnection();
+  let id,notificar=false,anterior;
+  try{
+    await conn.beginTransaction();
+    const recibido=await operarUnaVez(conn,usuario,operacion,'arreglo:avanzar',[ref,desde,hacia],async()=>{
+      if(local){
+        const [[creacion]]=await conn.execute('SELECT arreglo FROM operaciones_creacion_arreglo WHERE usuario=? AND operacion=?',[usuario,ref.slice(6)]);
+        assert(creacion?.arreglo,409,'El arreglo aún no está confirmado.');
+        id=creacion.arreglo;
+      }else id=Number(ref);
+      const [[actual]]=await conn.execute(`SELECT a.id_estado,e.nombre_estado,a.fecha_real_entrega
+        FROM arreglos a JOIN estados e ON e.id_estado=a.id_estado WHERE a.id_arreglo=? FOR UPDATE`,[id]);
+      assert(actual,404,'Arreglo no encontrado.');
+      assert(!actual.fecha_real_entrega&&actual.nombre_estado===estados[desde],409,'El estado cambió en otro equipo. Revisa el arreglo antes de continuar.');
+      const [[destino]]=await conn.execute('SELECT id_estado FROM estados WHERE nombre_estado=?',[estados[hacia]]);
+      assert(destino,500,'No se encontró el estado de destino.');
+      await conn.execute('UPDATE arreglos SET id_estado=? WHERE id_arreglo=?',[destino.id_estado,id]);
+      anterior=actual.id_estado;
+      notificar=hacia==='listo';
+      return {id};
+    });
+    id=recibido.id;
+    await conn.commit();
+  }catch(e){await conn.rollback();throw e;}
+  finally{conn.release();}
+  const arreglo=await getById(id);
+  let correo=null;
+  if(notificar&&process.env.INTERFAJAS_OFFLINE_FIXTURE!=='1'){
+    try{correo=await notificarSiListo(arreglo,anterior);}
+    catch{correo={enviado:false,motivo:'No se pudo confirmar el aviso por correo.'};}
+  }
+  return {...arreglo,notificacion_correo:correo};
+}
+
 async function notificarListo(id) {
   const arreglo = await getById(id);
   if (arreglo.nombre_estado === 'Dado de baja') throw badRequest('El arreglo ya está dado de baja.');
@@ -217,4 +295,4 @@ async function remove(id) {
   return repo.remove(id);
 }
 
-module.exports = { getAll, getById, create, update, remove, notificarListo };
+module.exports = { getAll, getById, create, update, remove, notificarListo, avanzarEstado };

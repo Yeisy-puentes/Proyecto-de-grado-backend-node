@@ -118,28 +118,35 @@ const error=(status,msg)=>result(status,{error:msg});
 async function tipoExiste(c,t){const [[r]]=await c.execute('SELECT id_tipo_pago FROM tipo_pago WHERE id_tipo_pago=?',[t]);return !!r;}
 // Las ventas nuevas se registran en un documento, con control de stock.
 router.post('/clientes/:cliente',(_req,res)=>res.status(410).json({error:'Registra la venta en Compras con su factura o remisión'}));
-router.post('/clientes/:cliente/:pedido/movimientos',async(req,res,next)=>{
- const {accion,monto='0',metodo,operacion}=req.body||{};const amount=money(monto);
- if(typeof accion!=='string'||!Object.hasOwn(transiciones,accion)||amount===null||!key(operacion)||(amount>0n&&!id(metodo))||(accion==='abono'&&amount===0n)||(['listo','confeccion'].includes(accion)&&amount!==0n))return invalid(res);
- return transaction(res,next,async c=>{
+function prepararMovimiento(req){
+ const {accion,monto='0',metodo,operacion,saldo_esperado,fecha_pago_local,estado_esperado,hora_entrega_local}=req.body||{};const amount=money(monto);
+ const esperado=saldo_esperado==null?undefined:money(saldo_esperado);
+ if(estado_esperado!=null&&(typeof estado_esperado!=='string'||estado_esperado.length>32))throw Object.assign(new Error('Revisa los datos del pedido'),{status:400});
+ if(esperado===null || fecha_pago_local!=null&&(!['abono','entrega'].includes(accion)||!day(fecha_pago_local)||
+   fecha_pago_local>new Date(Date.now()-18000000).toISOString().slice(0,10)) ||
+   hora_entrega_local!=null&&(accion!=='entrega'||!fecha_pago_local||!time(hora_entrega_local))) throw Object.assign(new Error('Revisa los datos del pedido'),{status:400});
+ if(typeof accion!=='string'||!Object.hasOwn(transiciones,accion)||amount===null||!key(operacion)||(amount>0n&&!id(metodo))||(accion==='abono'&&amount===0n)||(['listo','confeccion'].includes(accion)&&amount!==0n))throw Object.assign(new Error('Revisa los datos del pedido'),{status:400});
+ return async c=>{
   const [[p]]=await c.execute(`SELECT ${estadoSQL} estado_original,p.valor,p.descuento,p.saldo_verificable,
    p.producto_original producto,CAST(COALESCE(p.numero_operativo,p.origen_id,p.id_pedido) AS CHAR) numero
    FROM pedidos_producto p WHERE p.id_cliente=? AND p.id_pedido=? FOR UPDATE`,[req.params.cliente,req.params.pedido]);
   if(!p)return error(404,'Pedido no encontrado');
   const [[anterior]]=await c.execute('SELECT id_pedido FROM pedidos_producto_movimientos WHERE id_pedido=? AND operacion=?',[req.params.pedido,operacion]);
   if(anterior)return result(200,{ok:true});
+  if(estado_esperado!=null&&estado_esperado!==p.estado_original)return error(409,'El estado del pedido cambió. Revisa el movimiento antes de registrarlo');
   if(!transiciones[accion].includes(p.estado_original))return error(409,'El estado del pedido ya cambió');
   const [[paid]]=await c.execute('SELECT CAST(COALESCE(SUM(monto),0) AS CHAR) pagado FROM pagos_pedido_producto WHERE id_pedido=?',[req.params.pedido]);
   const saldo=saldoPedido(p,money(paid.pagado));
   if(['abono','entrega'].includes(accion)&&saldo===null)return error(409,'Confirma el saldo antes de registrar un pago o una entrega');
+  if(esperado!==undefined&&esperado!==saldo)return error(409,'El saldo del pedido cambió. Revisa el pago antes de registrarlo');
   if(saldo!==null&&amount>saldo)return error(400,'El pago supera el saldo pendiente');
   if(amount>0n){
    if(!await tipoExiste(c,metodo))return error(400,'Selecciona un método de pago válido');
-   await c.execute(`INSERT INTO pagos_pedido_producto(id_pedido,fecha_pago,monto,id_tipo_pago,clase) VALUES(?,DATE(CONVERT_TZ(UTC_TIMESTAMP(),'+00:00','-05:00')),?,?,?)`,[req.params.pedido,decimal(amount),metodo,accion==='entrega'?'entrega':'abono']);
+   await c.execute(`INSERT INTO pagos_pedido_producto(id_pedido,fecha_pago,monto,id_tipo_pago,clase) VALUES(?,COALESCE(?,DATE(CONVERT_TZ(UTC_TIMESTAMP(),'+00:00','-05:00'))),?,?,?)`,[req.params.pedido,fecha_pago_local??null,decimal(amount),metodo,accion==='entrega'?'entrega':'abono']);
   }
   if(accion==='confeccion')await c.execute("UPDATE pedidos_producto SET estado_original='En confección' WHERE id_pedido=?",[req.params.pedido]);
   if(accion==='listo')await c.execute("UPDATE pedidos_producto SET estado_original='Listo' WHERE id_pedido=?",[req.params.pedido]);
-  if(accion==='entrega')await c.execute("UPDATE pedidos_producto SET estado_original='Entregado',fecha_entrega=DATE(CONVERT_TZ(UTC_TIMESTAMP(),'+00:00','-05:00')),hora_entrega=TIME(CONVERT_TZ(UTC_TIMESTAMP(),'+00:00','-05:00')) WHERE id_pedido=?",[req.params.pedido]);
+  if(accion==='entrega')await c.execute("UPDATE pedidos_producto SET estado_original='Entregado',fecha_entrega=COALESCE(?,DATE(CONVERT_TZ(UTC_TIMESTAMP(),'+00:00','-05:00'))),hora_entrega=COALESCE(?,TIME(CONVERT_TZ(UTC_TIMESTAMP(),'+00:00','-05:00'))) WHERE id_pedido=?",[fecha_pago_local??null,hora_entrega_local??null,req.params.pedido]);
   await c.execute('INSERT INTO pedidos_producto_movimientos(id_pedido,operacion) VALUES(?,?)',[req.params.pedido,operacion]);
   const r=result(201,{ok:true});
   if(accion==='listo'){
@@ -147,6 +154,11 @@ router.post('/clientes/:cliente/:pedido/movimientos',async(req,res,next)=>{
    r.notificar={cliente,pedido:p,saldoPendiente:saldo===null?null:decimal(saldo)};
   }
   return r;
- });
+ };
+}
+router.post('/clientes/:cliente/:pedido/movimientos',async(req,res,next)=>{
+ try{return await transaction(res,next,prepararMovimiento(req));}
+ catch(e){return e.status?res.status(e.status).json({error:e.message}):next(e);}
 });
 module.exports=router;
+module.exports.prepararMovimiento=prepararMovimiento;
